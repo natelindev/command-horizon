@@ -4,7 +4,6 @@ extends "res://source/match/units/actions/Moving.gd"
 const PathQuery = preload("res://source/match/orders/PathQuery.gd")
 const Footprint = preload("res://source/match/utils/Footprint.gd")
 
-const SEARCH_USEC_PER_FRAME = 2000
 const SEARCH_QUERIES_PER_FRAME = 24
 const SearchBudget = preload("res://source/match/orders/MovementSearchBudget.gd")
 const RuntimeCache = preload("res://source/utils/RuntimeCache.gd")
@@ -13,7 +12,6 @@ var _contact_elapsed = 0.0
 var _contact_progress = null
 var _orbit_windows = 0
 var _searching = false
-var _slice_started = 0
 var _blocker_frame = -1
 var _blocker_geometry: Array[Vector4] = []
 var _path_query := PathQuery.new()
@@ -22,6 +20,14 @@ var _path_query := PathQuery.new()
 
 
 func _shared_search_budget() -> SearchBudget:
+	if is_instance_valid(_unit) and is_instance_valid(_unit._match):
+		if _unit._match.has_meta("movement_search_budget"):
+			var existing = _unit._match.get_meta("movement_search_budget")
+			if existing is SearchBudget:
+				return existing
+		var created := SearchBudget.new()
+		_unit._match.set_meta("movement_search_budget", created)
+		return created
 	var cache = RuntimeCache.bucket("movement_search_budget")
 	if not cache.has("state"):
 		cache.state = SearchBudget.new()
@@ -32,13 +38,14 @@ func _init(target_unit):
 	_target_unit = target_unit
 
 
-func _process(delta):
+func _physics_process(delta):
 	if not is_instance_valid(_target_unit):
 		queue_free()
 		return
 	if Utils.Match.Unit.Movement.units_adhere(_unit, _target_unit):
 		queue_free()
 		return
+	_tick_fire_on_move(delta)
 	# A save made during a sliced search contains the temporarily stopped
 	# movement, but not the coroutine. Resume its saved goal once navigation is
 	# ready; crowd displacement must not leave that restored action idle forever.
@@ -87,6 +94,7 @@ func _process(delta):
 
 
 func _ready():
+	set_process(false)
 	if restoring:
 		return
 	if not is_instance_valid(_target_unit):
@@ -129,7 +137,6 @@ func _try_open_approach(preserve_clear_route = false, return_to_center = false):
 
 
 func _run_approach(preserve_clear_route, return_to_center):
-	_slice_started = Time.get_ticks_usec()
 	_blocker_frame = -1
 	if not await _search_budget():
 		_searching = false
@@ -158,34 +165,24 @@ func _search_valid():
 
 
 func _search_budget():
-	# All workers share a frame budget. A single native path query is atomic;
-	# charge its actual cost before admitting the next one.
-	var now = Time.get_ticks_usec()
-	if _search_allowance.frame == Engine.get_process_frames():
-		_search_allowance.usec += now - _slice_started
+	# All workers share a deterministic physics-tick query budget.
 	while _search_valid():
-		var frame = Engine.get_process_frames()
+		var frame = Engine.get_physics_frames()
 		if _search_allowance.frame != frame:
 			_search_allowance.frame = frame
-			_search_allowance.usec = 0
 			_search_allowance.queries = 0
-		if (
-			can_process()
-			and _search_allowance.usec < SEARCH_USEC_PER_FRAME
-			and _search_allowance.queries < SEARCH_QUERIES_PER_FRAME
-		):
+		if can_process() and _search_allowance.queries < SEARCH_QUERIES_PER_FRAME:
 			_search_allowance.queries += 1
-			_slice_started = Time.get_ticks_usec()
 			return true
-		await get_tree().process_frame
+		await get_tree().physics_frame
 	return false
 
 
 func _geometry(blockers):
-	# Radius and position are live properties. Read them once per slice/frame,
+	# Radius and position are live properties. Read them once per slice/tick,
 	# not millions of times inside candidate x segment x blocker loops.
-	if _blocker_frame != Engine.get_process_frames():
-		_blocker_frame = Engine.get_process_frames()
+	if _blocker_frame != Engine.get_physics_frames():
+		_blocker_frame = Engine.get_physics_frames()
 		_blocker_geometry.clear()
 		var radius = _unit.radius
 		for other in blockers:
@@ -226,17 +223,20 @@ func _search_approach(preserve_clear_route):
 	var ghosted = _movement_trait.ghosted
 	var blockers = get_tree().get_nodes_in_group("units").filter(
 		func(other):
+			if (
+				other == _unit
+				or ghosted
+				or other.is_queued_for_deletion()
+				or other.movement_speed <= 0
+				or other.movement_domain != _unit.movement_domain
+			):
+				return false
+			var other_mv = other.get_node_or_null("Movement")
+			if other_mv != null and other_mv.ghosted:
+				return false
 			return (
-				other != _unit
-				and not ghosted
-				and not other.is_queued_for_deletion()
-				and other.movement_speed > 0
-				and other.movement_domain == _unit.movement_domain
-				and not other.get_node("Movement").ghosted
-				and (
-					other.player == _unit.player
-					or _unit._match.battlefield.is_observed(_unit.player, other)
-				)
+				other.player == _unit.player
+				or _unit._match.battlefield.is_observed(_unit.player, other)
 			)
 	)
 	var navmap = _movement_trait.get_navigation_map()

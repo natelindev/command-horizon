@@ -74,6 +74,16 @@ var _health_fill: StyleBox
 var _health_label: Label
 var _shields: ProgressBar
 var _orders_spacer: Control
+var _core_stats: GridContainer
+var _stat_dps: Label
+var _stat_armor: Label
+var _stat_range: Label
+var _stat_range_bonus: Label
+var _stat_speed: Label
+var _refinery_telemetry: VBoxContainer
+var _refinery_rate: Label
+var _refinery_bonus: Label
+var _refinery_grid: Label
 
 
 func _ready():
@@ -126,6 +136,7 @@ func _fit_menu():
 	var width = HudLayout.deck_width(viewport.x)
 	if is_instance_valid(_minimap) and _minimap.is_visible_in_tree():
 		width = viewport.x - _minimap.get_global_rect().end.x
+	width = minf(width, viewport.x)
 	var showing_orders = (
 		is_instance_valid(_pages)
 		and _pages.get_current_tab_control() != null
@@ -141,8 +152,9 @@ func _fit_menu():
 			else clampf(width * 0.25, 300.0, 380.0)
 		)
 	else:
+		var base_info = minf(HudLayout.info_bay(viewport.x), width * 0.34)
 		_info_bay.custom_minimum_size.x = (
-			371 if _selection.size() > 1 and showing_orders else HudLayout.info_bay(viewport.x)
+			minf(371.0, width * 0.42) if _selection.size() > 1 and showing_orders else base_info
 		)
 	if is_instance_valid(_commands):
 		_commands.custom_minimum_size.x = 278 if wide_deck else 252
@@ -163,11 +175,11 @@ func _fit_menu():
 			and _support.visible
 		)
 	for grid in _content.find_children("Roster", "GridContainer", true, false):
-		var available_width = width - _info_bay.custom_minimum_size.x - 54
+		var available_width = maxf(120.0, width - _info_bay.custom_minimum_size.x - 46)
 		grid.columns = clampi(
-			maxi(floori(available_width / 156), ceili(grid.get_child_count() / 3.0)),
+			maxi(floori(available_width / 146), ceili(grid.get_child_count() / 3.0)),
 			1,
-			mini(6, maxi(1, floori(available_width / 132)))
+			mini(6, maxi(1, floori(available_width / 112)))
 		)
 	if is_instance_valid(_status):
 		_status.custom_minimum_size.x = _info_bay.custom_minimum_size.x - 12
@@ -275,6 +287,16 @@ func _reset_menus():
 	_health_label = null
 	_shields = null
 	_orders_spacer = null
+	_core_stats = null
+	_stat_dps = null
+	_stat_armor = null
+	_stat_range = null
+	_stat_range_bonus = null
+	_stat_speed = null
+	_refinery_telemetry = null
+	_refinery_rate = null
+	_refinery_bonus = null
+	_refinery_grid = null
 	_buttons.clear()
 	_command_buttons.clear()
 	_engineering_buttons.clear()
@@ -604,7 +626,156 @@ func _build_info(portrait):
 	_status.mouse_filter = Control.MOUSE_FILTER_PASS
 	_status.custom_minimum_size.x = _info_bay.custom_minimum_size.x - 12
 	_info.add_child(_status)
+	_build_core_stats()
 	_health_dirty = true
+
+
+func _build_core_stats():
+	_core_stats = GridContainer.new()
+	_core_stats.name = "CoreStats"
+	_core_stats.columns = 2
+	_core_stats.add_theme_constant_override("h_separation", 8)
+	_core_stats.add_theme_constant_override("v_separation", 2)
+	_core_stats.visible = false
+	_info.add_child(_core_stats)
+
+	_stat_dps = _make_stat_label("DpsStat")
+	_core_stats.add_child(_stat_dps)
+	_stat_armor = _make_stat_label("ArmorStat")
+	_core_stats.add_child(_stat_armor)
+
+	var range_row = HBoxContainer.new()
+	range_row.name = "RangeRow"
+	range_row.add_theme_constant_override("separation", 4)
+	_core_stats.add_child(range_row)
+	_stat_range = _make_stat_label("RangeStat")
+	range_row.add_child(_stat_range)
+	_stat_range_bonus = _make_stat_label("RangeHighGroundBonus")
+	_stat_range_bonus.add_theme_color_override("font_color", Color("56e39f"))
+	_stat_range_bonus.visible = false
+	range_row.add_child(_stat_range_bonus)
+
+	_stat_speed = _make_stat_label("SpeedStat")
+	_core_stats.add_child(_stat_speed)
+
+	_refinery_telemetry = VBoxContainer.new()
+	_refinery_telemetry.name = "RefineryTelemetry"
+	_refinery_telemetry.add_theme_constant_override("separation", 1)
+	_refinery_telemetry.visible = false
+	_info.add_child(_refinery_telemetry)
+	_refinery_rate = _make_stat_label("RefineryRate")
+	_refinery_telemetry.add_child(_refinery_rate)
+	_refinery_bonus = _make_stat_label("RefineryBonus")
+	_refinery_telemetry.add_child(_refinery_bonus)
+	_refinery_grid = _make_stat_label("RefineryGrid")
+	_refinery_telemetry.add_child(_refinery_grid)
+
+
+func _make_stat_label(node_name: String) -> Label:
+	var lbl = Label.new()
+	lbl.name = node_name
+	lbl.add_theme_font_override("font", BattleTheme.numeral_font())
+	lbl.add_theme_font_size_override("font_size", 11)
+	lbl.add_theme_color_override("font_color", Color("d6ddd8"))
+	lbl.mouse_filter = Control.MOUSE_FILTER_PASS
+	return lbl
+
+
+func _refresh_core_stats(unit):
+	if not is_instance_valid(_core_stats):
+		return
+	if _selection.size() != 1 or not is_instance_valid(unit) or is_instance_valid(_research_player):
+		_core_stats.visible = false
+		if is_instance_valid(_refinery_telemetry):
+			_refinery_telemetry.visible = false
+		return
+	_core_stats.visible = true
+	var rules = load("res://source/match/combat/CombatRules.gd")
+	var dps_text = tr("DPS: —")
+	if unit.attack_damage != null and unit.attack_interval != null and unit.attack_interval > 0.0:
+		var dps = float(unit.attack_damage) / float(unit.attack_interval)
+		dps_text = tr("DPS: %.1f") % dps
+		_stat_dps.tooltip_text = (
+			tr("Damage %.1f / %.2fs reload") % [float(unit.attack_damage), float(unit.attack_interval)]
+		)
+	else:
+		_stat_dps.tooltip_text = tr("Unarmed unit")
+	_stat_dps.text = dps_text
+
+	var armor_idx: int = rules.armor_for(unit.type)
+	var armor_name: String = (
+		rules.ARMOR_NAMES[armor_idx] if armor_idx < rules.ARMOR_NAMES.size() else "Armor"
+	)
+	var armor_text = tr("Armor: %s") % tr(armor_name)
+	if unit.shields_max != null and unit.shields_max > 0:
+		armor_text += " · " + tr("Shield %d") % ceili(unit.shields_max)
+	_stat_armor.text = armor_text
+	var profile_key = rules.PROFILES.get(unit.type, "")
+	if not profile_key.is_empty() and rules.MULTIPLIERS.has(profile_key):
+		var mults = rules.MULTIPLIERS[profile_key]
+		_stat_armor.tooltip_text = (
+			tr("%s vs Inf %.0f%% · Light %.0f%% · Heavy %.0f%% · Struct %.0f%%")
+			% [
+				tr(profile_key),
+				mults[0] * 100.0,
+				mults[1] * 100.0,
+				mults[2] * 100.0,
+				mults[3] * 100.0,
+			]
+		)
+	else:
+		_stat_armor.tooltip_text = armor_text
+
+	var high_ground: bool = unit.has_method("terrain_advantage") and unit.terrain_advantage()
+	if unit.attack_range != null and unit.attack_range > 0.0:
+		_stat_range.text = tr("Range: %.1fm") % float(unit.attack_range)
+	else:
+		_stat_range.text = tr("Range: —")
+	_stat_range_bonus.visible = high_ground
+	_stat_range_bonus.text = "+25%"
+	_stat_range_bonus.tooltip_text = tr("High ground advantage: +25% range & vision")
+
+	_stat_speed.text = (
+		tr("Speed: %.1f m/s") % float(unit.movement_speed)
+		if unit.movement_speed > 0.0
+		else tr("Speed: 0 m/s")
+	)
+
+	if is_instance_valid(_refinery_telemetry):
+		if unit.has_node("Refining"):
+			var ref = unit.get_node("Refining")
+			var pct = roundi(ref.progress_ratio() * 100.0)
+			var rate := 0.0
+			if ref.active and ref.duration > 0.0:
+				rate = float(ref.target_refined) / float(ref.duration)
+			elif ref.mode == "helix":
+				rate = 0.25
+			_refinery_rate.text = tr("Yield: %.2f cores/s · %d%%") % [rate, pct]
+			if ref.mode == "bastion":
+				_refinery_bonus.text = (
+					tr("Front bonus: +20% Field-Fed active")
+					if ref.is_field_fed()
+					else tr("Front bonus: +20% when Field-Fed")
+				)
+			elif ref.mode == "frontier":
+				_refinery_bonus.text = (
+					tr("Front bonus: +40% Hot-Zone active")
+					if ref.is_hot_zone()
+					else tr("Front bonus: +40% in Hot-Zone")
+				)
+			else:
+				_refinery_bonus.text = tr("Front bonus: Lattice resonance +20%")
+			var totals = unit.player.power_totals() if unit.player != null else Vector2i.ZERO
+			var brownout = totals.y > totals.x
+			_refinery_grid.text = (
+				tr("Brownout risk: Low power") if brownout else tr("Power grid: Nominal (no brownout)")
+			)
+			_refinery_grid.add_theme_color_override(
+				"font_color", BattleTheme.SIGNAL_WARN if brownout else BattleTheme.HEALTH_OK
+			)
+			_refinery_telemetry.visible = true
+		else:
+			_refinery_telemetry.visible = false
 
 
 func _queue_health_refresh():
@@ -797,6 +968,8 @@ func _add_roster_button(grid, unit_type, construction):
 		Factions.title(player.faction, unit_type),
 		cost
 	)
+	if unit_type == "Hero":
+		button.set_hero_star(true)
 	button.tooltip_text = _roster_tooltip(info.text, unit_type, construction)
 	if construction:
 		button.show_hotkey(OS.get_keycode_string(BUILD_KEYS.find_key(unit_type)))
@@ -1061,6 +1234,7 @@ func _refresh_buttons():
 	_status.text = "\n".join(lines.map(func(line): return tr(line)))
 	_status.tooltip_text = _status.text
 	_status.visible = not lines.is_empty()
+	_refresh_core_stats(unit)
 	_health.tooltip_text = tr(health)
 	var identity = _info.get_node_or_null("Identity")
 	if identity != null:
@@ -1452,19 +1626,11 @@ func _build_research():
 	_health.hide()
 	_status.text = tr(Factions.NAMES[_research_player.faction])
 	_status.show()
-	var back = Button.new()
-	back.icon = BattleTheme.icon("return")
-	back.add_theme_constant_override("icon_max_width", 18)
-	back.tooltip_text = tr("Back to battle") + " [Esc]"
-	back.accessibility_name = back.tooltip_text
-	back.pressed.connect(close_research)
-	_info.add_child(back)
 	_research_panel = _research_script.new()
 	_research_panel.player = _research_player
 	_content.add_child(_research_panel)
 	find_parent("Match").hud.technology_panel = _research_panel
 	_queue.hide()
-	back.grab_focus()
 	_fit_menu.call_deferred()
 
 
@@ -1607,13 +1773,6 @@ func _build_commander():
 	_title.show()
 	_health.hide()
 	_status.hide()
-	var back = Button.new()
-	back.icon = BattleTheme.icon("return")
-	back.add_theme_constant_override("icon_max_width", 18)
-	back.tooltip_text = tr("Back to battle") + " [Esc]"
-	back.accessibility_name = back.tooltip_text
-	back.pressed.connect(close_commander)
-	_info.add_child(back)
 	_commander_panel = load("res://source/match/hud/CommanderPanel.gd").new()
 	_commander_panel.game = find_parent("Match")
 	_content.add_child(_commander_panel)

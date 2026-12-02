@@ -109,7 +109,7 @@ The towering industrial metropolis of **Meridian** has fallen silent. Following 
    ```sh
    godot --path . res://source/main-menu/Play.tscn
    ```
-   *(On macOS, you can also double-click [`play-skirmish.command`](play-skirmish.command) or [`play-bastion.command`](play-bastion.command)).*
+   *(On macOS, you can also double-click [`play-skirmish.command`](play-skirmish.command)).*
 
 ### Running a Dedicated Headless Multiplayer Server
 Launch a persistent server supporting up to 4 concurrent match rooms:

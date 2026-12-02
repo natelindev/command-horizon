@@ -1,6 +1,6 @@
 extends RefCounted
 
-const VERSION = 7
+const VERSION = 8
 const MODIFIERS = KEY_MASK_SHIFT | KEY_MASK_CTRL | KEY_MASK_ALT | KEY_MASK_META
 const MODIFIER_KEYS = [KEY_SHIFT, KEY_CTRL, KEY_ALT, KEY_META]
 const RESERVED = [KEY_BACKTAB, KEY_ENTER, KEY_KP_ENTER]
@@ -40,18 +40,19 @@ const CORE = {
 	"formation_box": ["Groups", "Box formation", KEY_X],
 	"formation_flank": ["Groups", "Flank formation", KEY_C | KEY_MASK_ALT],
 	"formation_staggered": ["Groups", "Staggered formation", KEY_V],
+	"cycle_formation": ["Groups", "Cycle formation", KEY_F],
 	"cohesion_mode": ["Groups", "Match group march speed", KEY_C],
-	"commander_support": ["Battle", "Commander support", KEY_F6],
+	"commander_support": ["Battle", "Commander support", KEY_F3],
 	"pause_battle": ["Battle", "Tactical pause", KEY_SPACE],
-	"attack_move": ["Battle", "Attack move", KEY_F],
+	"attack_move": ["Battle", "Attack move", KEY_A],
 	"move_order": ["Battle", "Move to point", KEY_M],
-	"attack_target": ["Battle", "Attack target / attack move", KEY_A],
+	"attack_target": ["Battle", "Attack target", KEY_A | KEY_MASK_ALT],
 	"force_attack": ["Battle", "Force attack", KEY_A | KEY_MASK_CTRL],
 	"patrol_order": ["Battle", "Patrol", KEY_P],
 	"stop_order": ["Battle", "Stop orders", KEY_S],
 	"hold_order": ["Battle", "Hold position", KEY_H],
 	"cycle_subgroup": ["Groups", "Cycle selected unit classes", KEY_TAB],
-	"select_all_combat_units": ["Groups", "Select all combat units", KEY_F3],
+	"select_all_combat_units": ["Groups", "Select all combat units", KEY_F2],
 	"cycle_idle_worker": ["Economy", "Cycle idle harvester", KEY_PERIOD],
 	"select_all_idle_workers":
 	["Economy", "Select all idle harvesters", KEY_PERIOD | KEY_MASK_CTRL],
@@ -59,15 +60,24 @@ const CORE = {
 	"jump_to_alert": ["Camera", "Jump to latest alert", KEY_QUOTELEFT],
 	"toggle_match_menu": ["Battle", "Battle menu / cancel assignment", KEY_ESCAPE],
 	"rotate_structure": ["Battle", "Rotate building", KEY_R],
-	"quicksave_battle": ["Battle", "Quicksave", KEY_F5],
-	"quickload_battle": ["Battle", "Open quickload", KEY_F9],
+	"camera_bookmark_1": ["Camera", "Camera bookmark 1", KEY_F5],
+	"camera_bookmark_2": ["Camera", "Camera bookmark 2", KEY_F6],
+	"camera_bookmark_3": ["Camera", "Camera bookmark 3", KEY_F7],
+	"camera_bookmark_4": ["Camera", "Camera bookmark 4", KEY_F8],
+	"camera_bookmark_set_1": ["Camera", "Set camera bookmark 1", KEY_F5 | KEY_MASK_CTRL],
+	"camera_bookmark_set_2": ["Camera", "Set camera bookmark 2", KEY_F6 | KEY_MASK_CTRL],
+	"camera_bookmark_set_3": ["Camera", "Set camera bookmark 3", KEY_F7 | KEY_MASK_CTRL],
+	"camera_bookmark_set_4": ["Camera", "Set camera bookmark 4", KEY_F8 | KEY_MASK_CTRL],
+	"quicksave_battle": ["Battle", "Quicksave", KEY_F9],
+	"quickload_battle": ["Battle", "Open quickload", KEY_F10],
 	"shift_selecting": ["Battle", "Add selection / queue orders (hold)", KEY_SHIFT],
 	"move_map_up": ["Camera", "Pan up", KEY_UP],
 	"move_map_down": ["Camera", "Pan down", KEY_DOWN],
 	"move_map_left": ["Camera", "Pan left", KEY_LEFT],
 	"move_map_right": ["Camera", "Pan right", KEY_RIGHT],
-	"rotate_map_clockwise": ["Camera", "Rotate clockwise", KEY_Q],
-	"rotate_map_counterclockwise": ["Camera", "Rotate counterclockwise", KEY_E]
+	"rotate_map_clockwise": ["Camera", "Rotate clockwise", KEY_BRACKETLEFT],
+	"rotate_map_counterclockwise": ["Camera", "Rotate counterclockwise", KEY_BRACKETRIGHT],
+	"reset_camera_rotation": ["Camera", "Reset camera rotation", KEY_BACKSPACE]
 }
 
 
@@ -79,6 +89,12 @@ static func definitions():
 		]
 		result["unit_groups_access_%d" % index] = [
 			"Groups", "Select group %d" % index, KEY_0 + index
+		]
+		result["unit_groups_steal_%d" % index] = [
+			"Groups", "Steal to group %d" % index, KEY_0 + index | KEY_MASK_ALT
+		]
+		result["unit_groups_append_%d" % index] = [
+			"Groups", "Append to group %d" % index, KEY_0 + index | KEY_MASK_SHIFT
 		]
 	return result
 
@@ -96,49 +112,38 @@ static func normalize(record):
 	if (
 		record is Dictionary
 		and typeof(record.get("version")) == TYPE_INT
-		and record.get("version") in [4, 5, 6]
+		and record.get("version") in [4, 5, 6, 7]
 		and record.get("keys") is Dictionary
 	):
 		var previous = record.duplicate(true)
-		if previous.version == 4:
-			if not previous.keys.has("commander_support"):
-				var candidates = [KEY_F6, KEY_F7, KEY_F8, KEY_F10, KEY_F11, KEY_F12]
-				for key in range(KEY_F1, KEY_F12 + 1):
-					for modifier in [
-						KEY_MASK_CTRL, KEY_MASK_SHIFT, KEY_MASK_ALT, KEY_MASK_CTRL | KEY_MASK_SHIFT
-					]:
-						candidates.append(key | modifier)
-				for candidate in candidates:
-					if (
-						candidate not in previous.keys.values()
-						and problem("commander_support", candidate, previous.keys).is_empty()
-					):
-						previous.keys.commander_support = candidate
-						break
-			previous.version = 5
-		if previous.version in [5, 6]:
+		if previous.version <= 7:
+			# Upgrade v7 -> v8: decouple Q/E camera rotation and migrate F-key layout cleanly.
+			if previous.keys.get("rotate_map_clockwise", 0) == KEY_Q:
+				previous.keys["rotate_map_clockwise"] = KEY_BRACKETLEFT
+			if previous.keys.get("rotate_map_counterclockwise", 0) == KEY_E:
+				previous.keys["rotate_map_counterclockwise"] = KEY_BRACKETRIGHT
+			for migrated_key in [
+				"attack_move",
+				"attack_target",
+				"cycle_formation",
+				"select_all_combat_units",
+				"commander_support",
+				"quicksave_battle",
+				"quickload_battle",
+				"reset_camera_rotation",
+				"camera_bookmark_1",
+				"camera_bookmark_2",
+				"camera_bookmark_3",
+				"camera_bookmark_4",
+				"camera_bookmark_set_1",
+				"camera_bookmark_set_2",
+				"camera_bookmark_set_3",
+				"camera_bookmark_set_4",
+			]:
+				previous.keys[migrated_key] = fallback.keys[migrated_key]
 			for action in fallback.keys:
 				if not previous.keys.has(action):
-					var default_key = fallback.keys[action]
-					if (
-						default_key not in previous.keys.values()
-						and problem(action, default_key, previous.keys).is_empty()
-					):
-						previous.keys[action] = default_key
-					else:
-						for mod in [0, KEY_MASK_ALT, KEY_MASK_CTRL, KEY_MASK_CTRL | KEY_MASK_ALT]:
-							var assigned = false
-							for k in [default_key & ~MODIFIERS, KEY_F10, KEY_F11, KEY_F12]:
-								var candidate = k | mod
-								if (
-									candidate not in previous.keys.values()
-									and problem(action, candidate, previous.keys).is_empty()
-								):
-									previous.keys[action] = candidate
-									assigned = true
-									break
-							if assigned:
-								break
+					previous.keys[action] = fallback.keys[action]
 			previous.version = VERSION
 			record = previous
 	if (

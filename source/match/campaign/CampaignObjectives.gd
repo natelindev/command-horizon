@@ -4,8 +4,12 @@ const Catalog = preload("res://source/match/campaign/CampaignCatalog.gd")
 
 
 static func instructions(game):
+	if "campaign_scenario" in game and is_instance_valid(game.campaign_scenario):
+		return game.tr(
+			"Complete the operation objectives, secure any Black Box intel, and keep your hero alive."
+		)
 	var mission = game.settings.mission_id
-	if Catalog.is_story(mission):
+	if Catalog.is_story(mission) and game.has_method("current_objective"):
 		var objective = game.current_objective()
 		var action = ""
 		match objective.kind:
@@ -90,8 +94,15 @@ static func instructions(game):
 
 
 static func point(game):
+	if "campaign_scenario" in game and is_instance_valid(game.campaign_scenario):
+		if game.campaign_scenario.active_boss != null and is_instance_valid(game.campaign_scenario.active_boss):
+			return game.campaign_scenario.active_boss.global_position
+		if game.map != null and "size" in game.map:
+			var sz: Vector2 = game.map.size
+			return Vector3(sz.x * 0.5, 0.0, sz.y * 0.5)
+		return Vector3.ZERO
 	var mission = game.settings.mission_id
-	if Catalog.is_story(mission):
+	if Catalog.is_story(mission) and game.has_method("current_objective"):
 		var objective = game.current_objective()
 		var target = objective.destination if objective.kind == "escort" else objective.point
 		return Vector3(target[0], 0, target[1])

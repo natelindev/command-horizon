@@ -280,7 +280,7 @@ func _preview(key, value):
 
 func _defaults():
 	key_panel.cancel_capture()
-	options.restore(options.DEFAULTS)
+	options.reset_defaults()
 	_status.text = tr("Defaults previewed — Save to keep them.")
 	_refresh()
 

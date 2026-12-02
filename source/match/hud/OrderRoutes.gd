@@ -1,6 +1,7 @@
 extends Control
 
 const ThemeKit = preload("res://source/match/hud/BattleTheme.gd")
+const MAX_ROUTES := 12
 const FACTION_PALETTE = {
 	"bastion":
 	{
@@ -33,6 +34,64 @@ const FACTION_PALETTE = {
 
 var _phase := 0.0
 var _preparing := false
+var _drawn_routes := 0
+
+
+func drawn_route_count() -> int:
+	if not is_inside_tree():
+		return _drawn_routes
+	var count := 0
+	for unit in get_tree().get_nodes_in_group("selected_units"):
+		if not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
+		if not unit.is_in_group("controlled_units") or unit.manual_orders == null:
+			continue
+		if not _unit_route_entries(unit).is_empty():
+			count += 1
+			if count >= MAX_ROUTES:
+				break
+	_drawn_routes = count
+	return count
+
+
+func target_point_for(unit, entry: Dictionary) -> Vector3:
+	if entry.has("target"):
+		var raw = entry.target
+		var tgt = raw.get_ref() if raw is WeakRef else raw
+		if is_instance_valid(tgt) and not tgt.is_queued_for_deletion():
+			return tgt.global_position
+		return Vector3.INF
+	if (
+		is_instance_valid(unit)
+		and is_instance_valid(unit.action)
+		and "_target_unit" in unit.action
+	):
+		var act_tgt = unit.action._target_unit
+		if is_instance_valid(act_tgt) and not act_tgt.is_queued_for_deletion():
+			return act_tgt.global_position
+	if entry.has("point") and entry.point is Vector3 and entry.point.is_finite():
+		return entry.point
+	return Vector3.INF
+
+
+func _unit_route_entries(unit) -> Array:
+	var orders = unit.manual_orders
+	var points: Array = []
+	if not orders.current.is_empty():
+		var current = orders.current
+		if (
+			current.get("kind", "") == "patrol"
+			and is_instance_valid(unit.action)
+			and "origin" in unit.action
+		):
+			current = current.duplicate()
+			current.point = unit.action.destination
+		if target_point_for(unit, current).is_finite():
+			points.append(current)
+	for pending in orders.pending:
+		if target_point_for(unit, pending).is_finite():
+			points.append(pending)
+	return points
 
 
 func _ready():
@@ -77,25 +136,20 @@ func _draw():
 	if camera == null:
 		return
 	_draw_rallies(camera)
+	_drawn_routes = 0
 	for unit in get_tree().get_nodes_in_group("selected_units"):
+		if _drawn_routes >= MAX_ROUTES:
+			break
+		if not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
 		if not unit.is_in_group("controlled_units") or unit.manual_orders == null:
 			continue
 		var faction = unit.player.faction if is_instance_valid(unit.player) else "bastion"
 		var orders = unit.manual_orders
-		var points = []
-		if orders.current.has("point"):
-			var current = orders.current
-			if (
-				current.kind == "patrol"
-				and is_instance_valid(unit.action)
-				and "origin" in unit.action
-			):
-				current = current.duplicate()
-				current.point = unit.action.destination
-			points.append(current)
-		points.append_array(orders.pending)
+		var points = _unit_route_entries(unit)
 		if points.is_empty():
 			continue
+		_drawn_routes += 1
 		if (
 			orders.current.get("kind") == "patrol"
 			and is_instance_valid(unit.action)
@@ -111,12 +165,13 @@ func _draw():
 		var previous = camera.unproject_position(unit.global_position)
 		for index in range(points.size()):
 			var entry = points[index]
-			var point = camera.unproject_position(entry.point)
-			var active = index == 0 and orders.current.has("point")
+			var world_pt = target_point_for(unit, entry)
+			if not world_pt.is_finite():
+				continue
+			var point = camera.unproject_position(world_pt)
+			var active = index == 0 and not orders.current.is_empty()
 			_draw_segment(previous, point, index, active, entry.get("kind", "move"), faction)
 			previous = point
-		# Show a representative route, avoiding hundreds of overlapping group lines.
-		break
 
 
 func _draw_segment(

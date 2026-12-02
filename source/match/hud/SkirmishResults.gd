@@ -4,12 +4,93 @@ const BattleTheme = preload("res://source/match/hud/BattleTheme.gd")
 const Difficulty = preload("res://source/match/players/skirmish-ai/SkirmishDifficulty.gd")
 
 
+class TrendsChart:
+	extends Control
+
+	var series: Array = []
+	var metric: String = "army_value"
+	var title_text: String = ""
+
+	func _init(p_series: Array, p_metric: String, p_title: String):
+		series = p_series
+		metric = p_metric
+		title_text = p_title
+		custom_minimum_size = Vector2(360, 190)
+		size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		size_flags_vertical = Control.SIZE_EXPAND_FILL
+
+	func _draw() -> void:
+		var rect := Rect2(Vector2.ZERO, size)
+		draw_rect(rect, Color(0.05, 0.07, 0.09, 0.88), true)
+		draw_rect(rect, Color(0.28, 0.36, 0.42, 0.75), false, 1.5)
+		var font = BattleTheme.display_font()
+		draw_string(font, Vector2(12, 20), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BattleTheme.IVORY)
+		var pad := Rect2(Vector2(36, 32), Vector2(maxf(20.0, size.x - 52.0), maxf(20.0, size.y - 54.0)))
+		for i in 4:
+			var y = pad.position.y + pad.size.y * float(i) / 3.0
+			draw_line(
+				Vector2(pad.position.x, y),
+				Vector2(pad.end.x, y),
+				Color(0.32, 0.40, 0.46, 0.30),
+				1.0
+			)
+		if series.is_empty():
+			draw_string(
+				font,
+				pad.get_center() + Vector2(-60, 4),
+				tr("No timeline samples yet."),
+				HORIZONTAL_ALIGNMENT_LEFT,
+				-1,
+				12,
+				BattleTheme.MUTED
+			)
+			return
+		var max_t := 1.0
+		var max_v := 1.0
+		var player_ids: Array = []
+		for snap in series:
+			max_t = maxf(max_t, float(snap.get("time", 0.0)))
+			var pls: Dictionary = snap.get("players", {})
+			for pid in pls:
+				if pid not in player_ids:
+					player_ids.append(pid)
+				max_v = maxf(max_v, float(pls[pid].get(metric, 0.0)))
+		for pid in player_ids:
+			var pts := PackedVector2Array()
+			var col := BattleTheme.accent()
+			for idx in series.size():
+				var snap: Dictionary = series[idx]
+				var pls: Dictionary = snap.get("players", {})
+				if not pls.has(pid):
+					continue
+				col = pls[pid].get("color", col)
+				var t_norm := (
+					float(idx) / maxf(1.0, float(series.size() - 1))
+					if series.size() > 1
+					else 0.5
+				)
+				var v_norm := clampf(float(pls[pid].get(metric, 0.0)) / max_v, 0.0, 1.0)
+				pts.append(
+					Vector2(
+						pad.position.x + t_norm * pad.size.x,
+						pad.end.y - v_norm * pad.size.y
+					)
+				)
+			if pts.size() >= 2:
+				draw_polyline(pts, col, 2.4, true)
+			elif pts.size() == 1:
+				draw_circle(pts[0], 4.0, col)
+
+
 static func build(hud, result):
 	var game = hud.get_parent()
 	var presentation = game.get_node_or_null("BattlePresentation")
 	if presentation != null:
 		presentation.end_collapse()
+		presentation.play_result_stinger(str(result), game._get_human_player().faction)
 	game._get_human_player().get_node("BattleVoice").finish(game.result)
+	if game.battle_record != null and game.battle_record.has_method("record_sample"):
+		game.battle_record.record_sample()
 	if hud._overlay != null:
 		hud._overlay.queue_free()
 	hud.get_tree().paused = true
@@ -32,7 +113,7 @@ static func build(hud, result):
 	BattleTheme.apply(panel, 24, 20)
 	center.add_child(panel)
 	var content = VBoxContainer.new()
-	content.add_theme_constant_override("separation", 16)
+	content.add_theme_constant_override("separation", 12)
 	panel.add_child(content)
 
 	var victory = str(result).ends_with("Victory")
@@ -65,17 +146,26 @@ static func build(hud, result):
 		context.text = hud.tr(str(result).split(" · ")[0])
 	context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
-	var scroll = ScrollContainer.new()
-	scroll.name = "ResultBodyScroll"
-	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_ALL
-	scroll.get_v_scroll_bar().custom_step = 36
-	content.add_child(scroll)
+	var tabs = TabContainer.new()
+	tabs.name = "ResultsTabs"
+	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	content.add_child(tabs)
+
+	# --- TAB 0: OVERVIEW ---
+	var overview_tab = ScrollContainer.new()
+	overview_tab.name = hud.tr("Overview")
+	overview_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	overview_tab.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	overview_tab.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	overview_tab.get_v_scroll_bar().focus_mode = Control.FOCUS_ALL
+	overview_tab.get_v_scroll_bar().custom_step = 36
+	tabs.add_child(overview_tab)
+
 	var body = VBoxContainer.new()
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	body.add_theme_constant_override("separation", 16)
-	scroll.add_child(body)
+	body.add_theme_constant_override("separation", 14)
+	overview_tab.add_child(body)
 	var record = game.battle_record
 	var data = record.data
 	var owner = game._get_human_player()
@@ -190,6 +280,44 @@ static func build(hud, result):
 			_stat(box, hud.tr(entry[0]), entry[1], entry[2])
 	_debrief(body, hud, game)
 
+	# --- TAB 1: TRENDS ---
+	var trends_tab = VBoxContainer.new()
+	trends_tab.name = hud.tr("Trends")
+	trends_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	trends_tab.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	trends_tab.add_theme_constant_override("separation", 12)
+	tabs.add_child(trends_tab)
+	var series: Array = data.get("time_series", [])
+	var charts_row = HBoxContainer.new()
+	charts_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	charts_row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	charts_row.add_theme_constant_override("separation", 12)
+	trends_tab.add_child(charts_row)
+	var army_chart = TrendsChart.new(series, "army_value", hud.tr("Army Strength Over Time"))
+	army_chart.name = "ArmyTrendsChart"
+	charts_row.add_child(army_chart)
+	var econ_chart = TrendsChart.new(series, "resources", hud.tr("Economic Reserves Over Time"))
+	econ_chart.name = "EconomyTrendsChart"
+	charts_row.add_child(econ_chart)
+
+	# --- TAB 2: ACTIONS ---
+	var actions_tab = VBoxContainer.new()
+	actions_tab.name = hud.tr("Actions")
+	actions_tab.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	actions_tab.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	actions_tab.add_theme_constant_override("separation", 12)
+	tabs.add_child(actions_tab)
+	var archive_card = _card(actions_tab)
+	_label(archive_card, hud.tr("POST-BATTLE ARCHIVE & REPLAY"), 16, BattleTheme.accent())
+	var replay_status = _label(
+		archive_card,
+		hud.tr("Save this match replay permanently or inspect the final battlefield layout."),
+		13,
+		BattleTheme.MUTED
+	)
+	replay_status.name = "ReplayStatusLabel"
+	replay_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
 	var next_op = ""
 	var next_title = ""
 	if hud._is_campaign() and victory:
@@ -198,6 +326,7 @@ static func build(hud, result):
 		if not next_op.is_empty():
 			next_title = catalog.operations()[next_op].title
 
+	# Persistent action bar visible across all 3 tabs for zero-friction replay saving & rematch.
 	var actions = GridContainer.new()
 	actions.columns = 3
 	actions.add_theme_constant_override("h_separation", 10)
@@ -222,17 +351,34 @@ static func build(hud, result):
 			hud._back_to_setup
 		)
 		victory_btn.theme_type_variation = "BattlePrimaryButton"
-	var replay = _button(
-		actions, "PlayAgainButton", hud.tr("Play again"), "reverse", func(): game.restart()
+	var rematch = _button(
+		actions, "RematchButton", hud.tr("Rematch"), "reverse", func(): game.restart()
 	)
-	var inspect = _button(
+	var observe = _button(
 		actions,
-		"InspectBattlefieldButton",
-		hud.tr("Inspect battlefield"),
+		"ObserveBattlefieldButton",
+		hud.tr("Observe battlefield"),
 		"move",
 		func(): presentation.inspect_battlefield()
 	)
-	inspect.disabled = presentation == null or not game.finished
+	observe.disabled = presentation == null or not game.finished
+	var save_replay = _button(
+		actions,
+		"SaveReplayButton",
+		hud.tr("Save Replay"),
+		"cargo",
+		Callable()
+	)
+	save_replay.pressed.connect(
+		func():
+			var ok_path := _promote_match_replay(game)
+			if not ok_path.is_empty():
+				save_replay.disabled = true
+				save_replay.text = hud.tr("Replay Saved")
+				replay_status.text = hud.tr("Replay saved to archive: %s") % ok_path.get_file()
+			else:
+				replay_status.text = hud.tr("No recorded replay available for this match.")
+	)
 	_button(
 		actions,
 		"LoadButton",
@@ -248,13 +394,12 @@ static func build(hud, result):
 	if is_instance_valid(next_btn):
 		next_btn.grab_focus()
 	else:
-		replay.grab_focus()
+		rematch.grab_focus()
 	var viewport = hud.get_viewport()
 	var fit = func():
 		var available = viewport.get_visible_rect().size
 		var target = Vector2(minf(1500, available.x - 40), minf(1000, available.y - 40))
 		panel.custom_minimum_size = target
-		# A previous larger minimum must not hold the centered frame off-screen.
 		panel.size = target
 		overview.columns = 2 if target.x < 760 else 4
 		statistics.columns = 1 if target.x < 650 else 2
@@ -263,6 +408,37 @@ static func build(hud, result):
 	fit.call()
 	viewport.size_changed.connect(fit)
 	panel.tree_exiting.connect(func(): viewport.size_changed.disconnect(fit))
+
+
+static func _promote_match_replay(game) -> String:
+	var src_path := ""
+	var recorder = (
+		game.get_meta("replay_recorder", null)
+		if is_instance_valid(game) and game.has_meta("replay_recorder")
+		else (game.get_node_or_null("LocalReplayRecorder") if is_instance_valid(game) else null)
+	)
+	if is_instance_valid(recorder):
+		if recorder.has_method("_finish_recording") and not recorder._finished:
+			recorder._finish_recording()
+		if "recording_path" in recorder and not String(recorder.recording_path).is_empty():
+			src_path = String(recorder.recording_path)
+	if src_path.is_empty() or not FileAccess.file_exists(src_path):
+		var latest_dir := ProjectSettings.globalize_path("user://replays/latest")
+		var d := DirAccess.open(latest_dir)
+		if d != null:
+			var files := Array(d.get_files()).filter(func(f): return String(f).ends_with(".rtsreplay"))
+			files.sort()
+			if not files.is_empty():
+				src_path = "user://replays/latest/" + String(files[-1])
+	if src_path.is_empty() or not FileAccess.file_exists(src_path):
+		return ""
+	var dest_dir := ProjectSettings.globalize_path("user://replays")
+	DirAccess.make_dir_recursive_absolute(dest_dir)
+	var dest_path := "user://replays/" + src_path.get_file()
+	var err := DirAccess.copy_absolute(
+		ProjectSettings.globalize_path(src_path), ProjectSettings.globalize_path(dest_path)
+	)
+	return dest_path if err == OK else ""
 
 
 static func final_roster(game):
@@ -343,7 +519,8 @@ static func _button(parent, name, text, icon, callback):
 	button.custom_minimum_size.y = 40
 	button.add_theme_font_size_override("font_size", 16)
 	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	button.pressed.connect(callback)
+	if callback.is_valid():
+		button.pressed.connect(callback)
 	parent.add_child(button)
 	return button
 

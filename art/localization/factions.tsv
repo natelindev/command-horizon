@@ -1,7 +1,7 @@
 Infantry	步兵
 Scrapper rig	拾荒工程车
 Ridge ranger	山脊游骑兵
-Outrider	先驱战车
+Outrider	先驱突袭车
 Patch crawler	补丁维修车
 Jackal rig	豺狼战车
 Ironback	铁背重炮
@@ -16,13 +16,13 @@ Relay workshop	中继工坊
 Field workshop	野战维修站
 Roadblock gun	路障炮
 Watchtower AA	防空哨塔
-Unarmed engineer. Harvest fields, construct buildings and recover 35% of a ground machine’s material cost from its wreck within 3 minutes. Dismantle wrecks into materials on-site.	无武装工程师，可采集资源、建造建筑，并在残骸产生后 3 分钟内回收地面机械材料成本的 35%。现场拆解残骸，直接获得材料。
+Unarmed engineer. Harvest fields, construct buildings and recover 35% of a ground machine’s material cost from its wreck within 3 minutes. Dismantle wrecks into materials on-site.	无武装采集车，可采集资源、建造建筑，并在残骸产生后 3 分钟内回收地面机械原矿成本的 35%。现场拆解残骸，直接获得原矿。
 Fast field infantry against infantry and light machines. Capture relays; recover at a ranger camp. Weak against armor.	机动步兵，擅长对抗步兵与轻型机械，可占领中继站并在游骑兵营地恢复。对装甲较弱。
 Shielded autocannon against infantry and light machines. Short-range anti-air shares its reload. Avoid heavy armor.	装甲机炮车，擅长对抗步兵与轻型机械。近程防空共用装填周期，应避开重甲。
 12 m heavy cannon against armor. Fires without a preparation charge; lighter protection demands scouting and repair support.	射程 12 米的反装甲重炮，无需蓄力即可射击。防护较轻，需要侦察与维修支援。
-Unarmed quadrotor with extended vision. Scout flanks and wreck sites before committing engineers.	无武装四旋翼侦察机，视野广阔。派工程师行动前，先侦察侧翼与残骸区域。
+Unarmed quadrotor with extended vision. Scout flanks and wreck sites before committing engineers.	无武装四旋翼侦察机，视野广阔。派采集车行动前，先侦察侧翼与残骸区域。
 Mobile strike rotorcraft against ground and air targets. Avoid anti-air; return to a rotor pad for service.	机动攻击旋翼机，可攻击地面与空中目标。避开防空火力，并返回旋翼机坪维修。
-Produces scrapper rigs, accepts harvested and salvaged materials, and supplies 8 power.	生产拾荒工程车，接收采集与回收的材料，并提供 8 电力。
+Produces scrapper rigs, accepts harvested and salvaged materials, and supplies 8 power.	生产拾荒工程车，接收采集与回收的原矿，并提供 8 电力。
 Trains ridge rangers. Two infantry recovery slots within 5 m. Uses 3 power.	训练山脊游骑兵，在 5 米内提供 2 个步兵恢复位置。消耗 3 电力。
 Supplies 12 power to keep production and research running.	提供 12 电力，维持生产与研究。
 Fixed ground cannon; protect against infantry and aircraft. Uses 2 power.	固定地面火炮，需要防范步兵与航空器。消耗 2 电力。
@@ -45,7 +45,7 @@ Command lab	指挥实验室
 Repair depot	维修站
 Ground battery	地面炮台
 Missile battery	导弹炮台
-Harvest materials and electronics. Construct your base.	采集材料与电子元件，建造基地。
+Harvest materials and electronics. Construct your base.	采集原矿与精炼核心，建造基地。
 Inexpensive troops against infantry and light machines; weak against heavy armor. Capture relays and recover at barracks.	低成本步兵，擅长对抗步兵与轻型机械，对重甲较弱。可占领中继站并在兵营恢复。
 Frontline armor with a ground-only cannon. Use infantry screens and repair support; aircraft require another weapon.	前线装甲，主炮仅攻击地面目标。需要步兵掩护与维修支援，防空须依靠其他武器。
 12 m anti-armor railgun with a 0.75 s charge per shot. Ground targets only; protect it with a frontline screen.	射程 12 米的反装甲轨道炮，每发蓄力 0.75 秒。仅攻击地面目标，需要前排保护。
@@ -77,7 +77,7 @@ Signal lab	信号实验室
 Service cradle	维护平台
 Lance sentry	光矛哨炮
 Skyward array	天穹防空阵列
-Unarmed engineer: harvest materials and electronics, deliver to HQ and construct your base.	无武装工程师，采集材料与电子元件、交付总部，并建造基地。
+Unarmed engineer: harvest materials and electronics, deliver to HQ and construct your base.	无武装采集车，采集原矿与精炼核心、交付总部，并建造基地。
 Fast operators against infantry and light machines; weak against heavy armor. Capture relays and recover at an operator hub.	高速操作员，擅长对抗步兵与轻型机械，对重甲较弱。可占领中继站并在操作员中枢恢复。
 Fast frontline skimmer with a ground-only cannon and less hull strength than Bastion armor. Use mobility and repair support.	高速前线悬浮战车，主炮仅攻击地面。车体强度低于堡垒装甲，需要发挥机动性并获得维修支援。
 Precision: 12 m anti-armor lance, 0.75 s charge; weak against infantry. Interception: full air damage, 33% ground damage (100% with Dual-purpose AA). Switching disables fire for 2 s.	精确模式：12 米反装甲光矛，蓄力 0.75 秒，对步兵较弱。拦截模式：对空全额伤害，对地 33% 伤害，研究两用防空后对地提升至 100%。切换时停火 2 秒。
@@ -92,7 +92,7 @@ Finish or cancel the current research first.	请先完成或取消当前研究�
 Requires a completed friendly lab.	需要已完工的友方实验室。
 Requires a completed vehicle factory and lab.	需要已完工的车辆工厂与实验室。
 Requires %s.	需要%s。
-Need %d M / %d E more.	还需要 %d 材料 / %d 电子元件。
+Need %d M / %d E more.	还需要 %d 原矿 / %d 精炼核心。
 Research complete · 	研究完成 · 
 Choose a technology	选择科技
  · paused, rebuild a lab	 · 已暂停，请重建实验室
@@ -114,7 +114,7 @@ Accelerated Precision	加速精确打击
 Coordination	协同科技
 Maneuver Burst grants +50% movement speed instead of +35%. Its 6 s duration and 25 s cooldown stay the same; all orders continue.	机动突进的移速加成从 35% 提升至 50%。持续 6 秒、冷却 25 秒，现有指令继续。
 Combat units deal +%d%% weapon damage. Applies to existing and new infantry, armor, walkers and strike aircraft.	战斗单位武器伤害提升 %d%%，适用于现有及新生产的步兵、装甲、步行机甲与攻击机。
-Combat units gain +%d%% maximum HP. Existing units keep their health percentage; engineers, support and buildings are unchanged.	战斗单位最大生命值提升 %d%%。现有单位保持生命比例；工程师、支援单位与建筑不变。
+Combat units gain +%d%% maximum HP. Existing units keep their health percentage; engineers, support and buildings are unchanged.	战斗单位最大生命值提升 %d%%。现有单位保持生命比例；采集车、支援单位与建筑不变。
 Repair robots, depots, barracks and airfields restore health 25% faster. Service range and capacity stay the same.	维修机器人、维修站、兵营和机场的恢复速度提升 25%，范围与容量不变。
 Anchor reduces incoming damage by 25% instead of 15%. Hold still for 2 seconds inside its sector; movement still breaks Anchor.	锚定伤害减免从 15% 提升至 25%。需在区域内静止 2 秒，移动仍会解除锚定。
 Precision Window cuts the first shot's preparation time by 50% instead of 20%. Its duration, cooldown, damage and reload stay the same.	精确窗口将首发蓄力时间缩短 50%（原为 20%）。持续时间、冷却、伤害与装填不变。
@@ -142,7 +142,7 @@ Structure	建筑
 Mobile, lightly protected ground cannon. Use flanks and withdraw for repairs.	轻防护机动地面火炮。利用侧翼，及时撤退维修。
 Scrap vanguard	废料先锋
 Tank hunter	猎坦步兵
-Frontier marksman	边境神射手
+Frontier marksman	边疆神射手
 Arc shocktrooper	电弧突击兵
 Ion specialist	离子特战兵
 Phase infiltrator	相位潜行者
@@ -191,5 +191,5 @@ Spotter & Anti-Infantry Scout	侦察校射与反步兵侦察兵
 EMP Demolition Specialist	电磁爆破特战兵
 Defensive Ground Battery	防御地面炮台
 Defensive Missile Battery	防御防空导弹炮台
-Unarmed engineer: harvest materials and electronics and deliver to HQ. Reach a foundation to deploy a nanite beacon, then return to gathering while the building assembles itself.	无武装工程师，采集材料与电子元件并交付总部。抵达地基部署纳米信标后即可返回采集，建筑将自动完成组装。
+Unarmed engineer: harvest materials and electronics and deliver to HQ. Reach a foundation to deploy a nanite beacon, then return to gathering while the building assembles itself.	无武装采集车，采集原矿与精炼核心并交付总部。抵达地基部署纳米信标后即可返回采集，建筑将自动完成组装。
 12 m heavy cannon against armor. Fires without a preparation charge; lighter protection demands scouting and repair support. Carries 4 infantry who can fire while moving. Select infantry and right-click the Ironback to board; move them out or use Unload infantry to disembark.	射程 12 米的反装甲重炮，无需蓄力即可射击。防护较轻，需要侦察与维修支援。可搭载 4 名步兵，并允许步兵在行驶中射击。选中步兵后右键点击铁背战车即可登车；命令步兵移动或点击“步兵下车”即可离开。

@@ -54,7 +54,17 @@ func _units():
 
 
 func _choose(mode):
-	for unit in _units():
+	var units = _units()
+	if units.is_empty():
+		return
+	var gate = load("res://source/match/network/NetworkGate.gd")
+	if gate.session_for(units[0]) != null or gate.recorder_for(units[0]) != null:
+		var unit_ids = units.map(gate.id_for).filter(func(id): return not id.is_empty())
+		if unit_ids.size() == units.size():
+			gate.intercept(units[0], {"kind": "weapon_mode", "unit_ids": unit_ids, "mode": mode})
+		refresh()
+		return
+	for unit in units:
 		unit.request_weapon_mode(mode)
 	refresh()
 

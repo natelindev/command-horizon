@@ -23,12 +23,17 @@ func _destroyed(unit):
 	var refined = Rules.refined_amount(unit.player.faction, unit.type)
 	if amount <= 0 and refined <= 0:
 		return
+	var rules_fac = load("res://source/match/FactionRules.gd")
+	var cost_pair: Array = rules_fac.unit_costs(unit.player.faction).get(unit.type, [0, 0])
+	var orig_refined: int = int(cost_pair[1]) if cost_pair.size() >= 2 else 0
 	pending.append(
 		{
 			"role": unit.type,
 			"faction": unit.player.faction,
+			"player": unit.player,
 			"amount": amount,
 			"refined": refined,
+			"original_refined_cost": orig_refined,
 			"position":
 			game.map.ground_point(Vector2(unit.global_position.x, unit.global_position.z))
 		}
@@ -51,9 +56,11 @@ func flush():
 		var wreck = load("res://source/match/units/non-player/Wreck.tscn").instantiate()
 		wreck.wreck_role = entry.role
 		wreck.wreck_faction = entry.faction
+		wreck.player = entry.get("player", null)
 		wreck.salvage_left = LIFETIME
 		wreck.resource_a = entry.amount
 		wreck.refined_b = entry.get("refined", 0)
+		wreck.original_refined_cost = entry.get("original_refined_cost", 0)
 		wreck.position = entry.position
 		deposits.add_child(wreck)
 	pending.clear()

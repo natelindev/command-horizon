@@ -59,6 +59,9 @@ func enter(unit, saved_slot = -1) -> bool:
 		return false
 	unit.set_meta("garrison_slot", available)
 	unit.set_meta("garrison_host", _host)
+	var g_script = load("res://source/match/units/actions/Garrisoning.gd")
+	if saved_slot < 0 and (unit.action == null or unit.action.get_script() != g_script):
+		unit.action = g_script.new(_host)
 	occupants.append(unit)
 	var movement = unit.get_node("Movement")
 	movement.stop()

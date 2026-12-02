@@ -238,7 +238,11 @@ func _grenades(saved) -> bool:
 			or not schema._position(grenade.point)
 			or not schema._position(grenade.origin)
 			or not schema._unit_reference(grenade.shooter)
-			or (grenade.building != "" and not schema._neutral_ids.get(grenade.building, false))
+			or (
+				grenade.building != ""
+				and not schema._neutral_ids.get(grenade.building, false)
+				and not schema.entities.has(grenade.building)
+			)
 		):
 			return schema._fail("Invalid committed grenade payload.")
 		seen.append(grenade.serial)
@@ -291,7 +295,11 @@ func _engineering(saved) -> bool:
 				if mine
 				else (
 					faction
-					not in (["bastion", "frontier"] if entry.kind == "barricade" else ["bastion"])
+					not in (
+						["bastion", "frontier"]
+						if entry.kind == "barricade"
+						else (["bastion", "helix", "frontier"] if entry.kind == "bunker" else ["bastion"])
+					)
 				)
 			)
 			or not _serial_id(entry.id, "engineering-" + entry.kind + "-", saved.next_id, 1)

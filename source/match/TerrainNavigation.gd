@@ -13,6 +13,8 @@ const TerrainModel = preload("res://source/match/maps/terrain/TerrainModel.gd")
 
 var _earliest_frame_to_perform_next_rebake = null
 var _is_baking = false
+var _sim_tick := 0
+var _earliest_uses_sim_tick := false
 var _tile_baker := TileBaker.new()
 var _iteration_before_publication = -1
 var _region_before_publication = -1
@@ -71,6 +73,7 @@ static func plateau_at(terrain, point: Vector2) -> bool:
 
 func _ready():
 	assert(_safety_checks())
+	process_physics_priority = -50000
 	NavigationServer3D.map_set_cell_size(
 		navigation_map_rid, Constants.Match.Terrain.Navmesh.CELL_SIZE
 	)
@@ -83,6 +86,8 @@ func _ready():
 		ProjectSettings.get_setting_with_override("navigation/3d/merge_rasterizer_cell_scale")
 	)
 	_navigation_region.set_navigation_map(navigation_map_rid)
+	NavigationServer3D.map_set_use_async_iterations(navigation_map_rid, false)
+	NavigationServer3D.region_set_use_async_iterations(_navigation_region.get_rid(), false)
 	NavigationServer3D.map_set_active(navigation_map_rid, true)
 	MatchSignals.schedule_navigation_rebake.connect(_on_schedule_navigation_rebake)
 
@@ -92,11 +97,43 @@ func _exit_tree():
 	NavigationServer3D.free_rid(navigation_map_rid)
 
 
+func _is_deterministic() -> bool:
+	var nav = get_parent()
+	var match_node = nav.get_parent() if nav != null else null
+	if match_node == null:
+		return false
+	return (
+		match_node.has_meta("replay_recorder")
+		or match_node.has_meta("network_session")
+		or match_node.has_meta("network_replica")
+	)
+
+
+func _is_restoring() -> bool:
+	var nav = get_parent()
+	var match_node = nav.get_parent() if nav != null else null
+	return match_node != null and "restoring" in match_node and match_node.restoring
+
+
 func _process(_delta):
+	if not _is_deterministic():
+		_maybe_rebake(get_tree().get_frame())
+	elif _is_restoring():
+		_sim_tick += 1
+		_maybe_rebake(_sim_tick if _earliest_uses_sim_tick else get_tree().get_frame())
+
+
+func _physics_process(_delta):
+	if _is_deterministic():
+		_sim_tick += 1
+		_maybe_rebake(_sim_tick if _earliest_uses_sim_tick else get_tree().get_frame())
+
+
+func _maybe_rebake(current_frame: int):
 	if (
 		not _is_baking
 		and _earliest_frame_to_perform_next_rebake != null
-		and get_tree().get_frame() >= _earliest_frame_to_perform_next_rebake
+		and current_frame >= _earliest_frame_to_perform_next_rebake
 	):
 		_is_baking = true
 		_earliest_frame_to_perform_next_rebake = null
@@ -156,7 +193,10 @@ func _rebake():
 	full_geometry.merge(_map_geometry)
 
 	_tile_baker.rebake(
-		get_tree().get_nodes_in_group("terrain_navigation_input"), full_geometry, _on_bake_finished
+		get_tree().get_nodes_in_group("terrain_navigation_input"),
+		full_geometry,
+		_on_bake_finished,
+		_is_deterministic()
 	)
 
 
@@ -214,12 +254,17 @@ func _on_schedule_navigation_rebake(domain):
 	if domain != DOMAIN or not is_inside_tree() or not FeatureFlags.allow_navigation_rebaking:
 		return
 	if _earliest_frame_to_perform_next_rebake == null:
-		_earliest_frame_to_perform_next_rebake = get_tree().get_frame() + 1
+		_earliest_uses_sim_tick = _is_deterministic()
+		_earliest_frame_to_perform_next_rebake = (
+			_sim_tick + 1 if _earliest_uses_sim_tick else get_tree().get_frame() + 1
+		)
 
 
 func _on_bake_finished():
 	_navigation_region.navigation_mesh = _tile_baker.combined()
 	_sync_navmesh_changes()
+	if _is_deterministic():
+		NavigationServer3D.map_force_update(navigation_map_rid)
 	_is_baking = false
 
 

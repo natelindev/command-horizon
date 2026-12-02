@@ -27,6 +27,17 @@ func _ready():
 
 
 func _physics_process(delta):
+	if advance_nearby_funnel(_unit, _target_position):
+		_movement_trait.move(travel_target(_unit, _target_position))
+	if occupied_arrival(self, _movement_trait, _unit, delta):
+		_movement_trait.stop()
+		_on_movement_finished()
+		if is_queued_for_deletion():
+			return
+	_tick_fire_on_move(delta)
+
+
+func _tick_fire_on_move(delta):
 	if not Shooting.can_fire_on_move(_unit) or _unit.attack_range == null:
 		return
 	_scan_left -= delta
@@ -37,14 +48,6 @@ func _physics_process(delta):
 	if target != null:
 		_shot = Shooting.new(target)
 		add_child(_shot)
-
-
-func _process(delta):
-	if advance_nearby_funnel(_unit, _target_position):
-		_movement_trait.move(travel_target(_unit, _target_position))
-	if occupied_arrival(self, _movement_trait, _unit, delta):
-		_movement_trait.stop()
-		_on_movement_finished()
 
 
 static func occupied_arrival(action, movement, unit, delta):

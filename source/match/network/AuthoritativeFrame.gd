@@ -23,6 +23,12 @@ class StableSnapshot:
 		var registry = provider.get_ref()
 		return registry._stable_reference(object, ephemeral) if registry != null else ephemeral
 
+	func _unit(unit):
+		var result = super._unit(unit)
+		result.selected = false
+		result.groups = []
+		return result
+
 
 func capture(game, strict = true) -> Dictionary:
 	error = ""
@@ -73,7 +79,46 @@ func id_for(node) -> String:
 	for id in entities:
 		if entities[id] == node:
 			return id
+	if (
+		(node.is_in_group("neutral_targets") or node.is_in_group("engineering_entities"))
+		and "neutral_id" in node
+		and node.neutral_id is String
+		and not node.neutral_id.is_empty()
+	):
+		entities[node.neutral_id] = node
+		return node.neutral_id
 	return ""
+
+
+func assign_id(node) -> String:
+	if not is_instance_valid(node):
+		return ""
+	if node.has_meta("network_id"):
+		var existing = node.get_meta("network_id")
+		entities[existing] = node
+		return existing
+	var category = (
+		"resource"
+		if node.is_in_group("resource_units")
+		else ("obstacle" if node.is_in_group("destructible_obstacles") else "unit")
+	)
+	var id = "%s-%d" % [category, _serials[category]]
+	_serials[category] += 1
+	node.set_meta("network_id", id)
+	entities[id] = node
+	return id
+
+
+func seed_entities(entity_map: Dictionary) -> void:
+	entities = entity_map.duplicate()
+	for id in entities:
+		var node = entities[id]
+		if not is_instance_valid(node):
+			continue
+		var category = id.get_slice("-", 0)
+		if category in _serials:
+			node.set_meta("network_id", id)
+			_serials[category] = maxi(_serials[category], id.get_slice("-", 1).to_int() + 1)
 
 
 func prepare_validation(ability_definitions: Dictionary = {}):
@@ -176,3 +221,32 @@ static func valid_delta(changes: Dictionary) -> bool:
 		if not changes.remove.get(table, []).all(func(id): return id is String):
 			return false
 	return true
+
+
+static func first_difference(expected, actual, path: String = "") -> String:
+	if typeof(expected) != typeof(actual):
+		return path + " type " + str(typeof(expected)) + " / " + str(typeof(actual))
+	if expected is Dictionary:
+		for key in expected:
+			if key == "camera":
+				continue
+			if not actual.has(key):
+				return path + "." + key + " missing"
+			var difference = first_difference(expected[key], actual[key], path + "." + key)
+			if not difference.is_empty():
+				return difference
+		for key in actual:
+			if key == "camera":
+				continue
+			if not expected.has(key):
+				return path + "." + key + " extra"
+		return ""
+	if expected is Array:
+		if expected.size() != actual.size():
+			return path + " size " + str(expected.size()) + " / " + str(actual.size())
+		for index in expected.size():
+			var difference = first_difference(expected[index], actual[index], path + "[%d]" % index)
+			if not difference.is_empty():
+				return difference
+		return ""
+	return "" if expected == actual else path + " " + str(expected) + " / " + str(actual)

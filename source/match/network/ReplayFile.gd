@@ -23,10 +23,14 @@ var _codec = Protocol.new()
 var _writing = false
 var _written_records = 0
 var _written_tick = 0
+var _staging_path := ""
+var _final_path := ""
 
 
 func begin(path: String, metadata: Dictionary) -> bool:
 	close()
+	_staging_path = ""
+	_final_path = ""
 	error = ""
 	if not path.ends_with(".rtsreplay") or FileAccess.file_exists(path):
 		error = "Choose a new .rtsreplay file. Existing recordings are retained."
@@ -41,6 +45,69 @@ func begin(path: String, metadata: Dictionary) -> bool:
 	_file.store_buffer(PackedByteArray(MAGIC))
 	_file.store_32(VERSION)
 	return append(HEADER, 0, metadata)
+
+
+func begin_staged(final_path: String, metadata: Dictionary) -> bool:
+	discard_staged()
+	error = ""
+	if not final_path.ends_with(".rtsreplay") or FileAccess.file_exists(final_path):
+		error = "Choose a new .rtsreplay file. Existing recordings are retained."
+		return false
+	DirAccess.make_dir_recursive_absolute(final_path.get_base_dir())
+	_staging_path = final_path + ".part"
+	_final_path = final_path
+	if FileAccess.file_exists(_staging_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_staging_path))
+	_file = FileAccess.open(_staging_path, FileAccess.WRITE)
+	if _file == null:
+		_staging_path = ""
+		_final_path = ""
+		error = "Could not create the replay recording."
+		return false
+	_writing = true
+	_written_records = 0
+	_written_tick = 0
+	_file.store_buffer(PackedByteArray(MAGIC))
+	_file.store_32(VERSION)
+	if not append(HEADER, 0, metadata):
+		discard_staged()
+		return false
+	return true
+
+
+func discard_staged() -> void:
+	close()
+	if not _staging_path.is_empty() and FileAccess.file_exists(_staging_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(_staging_path))
+	_staging_path = ""
+	_final_path = ""
+
+
+static func prune_latest(directory: String = "user://replays/latest", keep: int = 10) -> void:
+	var dir = DirAccess.open(directory)
+	if dir == null:
+		return
+	var entries = []
+	for filename in dir.get_files():
+		if filename.ends_with(".rtsreplay"):
+			var full_path = directory.path_join(filename)
+			entries.append(
+				{
+					"path": full_path,
+					"mtime": FileAccess.get_modified_time(full_path),
+					"name": filename
+				}
+			)
+	entries.sort_custom(
+		func(a, b):
+			if a.mtime != b.mtime:
+				return a.mtime < b.mtime
+			return a.name < b.name
+	)
+	var limit = maxi(0, keep)
+	while entries.size() > limit:
+		var victim = entries.pop_front()
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(victim.path))
 
 
 func append(kind: int, tick: int, data: Dictionary) -> bool:
@@ -98,9 +165,28 @@ func append_prepared(kind: int, tick: int, prepared: Dictionary) -> bool:
 	return true
 
 
-func finish(tick: int, hash_value: String) -> bool:
-	var success = append(FOOTER, tick, {"hash": hash_value, "tick": tick})
+func finish(tick: int, hash_value: String, extra: Dictionary = {}) -> bool:
+	var data := {"hash": hash_value, "tick": tick}
+	for key in extra:
+		data[key] = extra[key]
+	var success = append(FOOTER, tick, data)
 	close()
+	if not _staging_path.is_empty():
+		var staging = _staging_path
+		var target = _final_path
+		_staging_path = ""
+		_final_path = ""
+		var abs_staging = ProjectSettings.globalize_path(staging)
+		if success:
+			var abs_target = ProjectSettings.globalize_path(target)
+			if FileAccess.file_exists(target):
+				DirAccess.remove_absolute(abs_target)
+			if DirAccess.rename_absolute(abs_staging, abs_target) != OK:
+				DirAccess.remove_absolute(abs_staging)
+				error = "Could not finalize staged replay recording."
+				return false
+		elif FileAccess.file_exists(staging):
+			DirAccess.remove_absolute(abs_staging)
 	return success
 
 

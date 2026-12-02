@@ -40,6 +40,7 @@ const LINKS = {
 	"AirReturn": [[], [], []],
 	"AirIdle": [[], [], []],
 	"DroneDive": [["_target_unit"], [], []],
+	"CastMoveAction": [[], [], []],
 }
 const AIR_ACTIONS = ["AirStation", "AirStrike", "AirReturn", "AirIdle"]
 const AIR_MODES = ["idle", "station", "strike", "return"]
@@ -63,6 +64,7 @@ var _depth = null
 var _faction_catalog = null
 var _scenario_document = ScenarioDocument.new()
 var _validation_scripts = []
+var _has_campaign_scenario: bool = false
 
 
 func prepare_validation(definitions: Dictionary = {}):
@@ -109,7 +111,7 @@ func validate(data):
 			+ "players:list units:list resources:list mission:dict fog:dict "
 			+ "structure_memory:list neutral_buildings:list battle_record:dict ambient:list "
 			+ "rounds:dict battlefield_wear:list grenades:dict engineering:dict commander:dict "
-			+ "events:dict refining:dict"
+			+ "events:dict refining:dict hero_beacons:list campaign_scenario:dict"
 			+ (" obstacles:list" if data is Dictionary and data.has("obstacles") else "")
 		)
 	):
@@ -185,6 +187,11 @@ func validate(data):
 		elif not side.ai.is_empty():
 			return _fail("Human player cannot restore an AI controller.")
 	if not _obstacles(data.get("obstacles", [])):
+		return false
+	if not _hero_beacons(data.hero_beacons):
+		return false
+	_has_campaign_scenario = not data.campaign_scenario.is_empty()
+	if not _campaign_scenario(data.campaign_scenario, data.settings.mission_id):
 		return false
 	var wreck_count = 0
 	for entry in data.resources:
@@ -331,7 +338,16 @@ func validate(data):
 			return false
 		sides[unit.player]["structures" if building else "mobile"] += 1
 		var maximum = _faction_catalog.base_health(sides[unit.player].faction, unit.role)
+		if unit.role == "Hero":
+			maximum = maxf(
+				maximum,
+				{"bastion": 160.0, "helix": 75.0, "frontier": 155.0}.get(
+					sides[unit.player].faction, 160.0
+				)
+			)
 		maximum *= Technology.health_factor(unit.role, sides[unit.player].technology)
+		var vet = load("res://source/match/combat/Veterancy.gd")
+		maximum *= vet.hp_factor(vet.rank_for(float(unit.get("experience", 0.0))))
 		if unit.hp <= 0 or unit.hp > maximum + 0.000001 or unit.weapon_left > 120:
 			return _fail("Invalid unit health or cooldown.")
 		if building != (unit.construction != null) or (building and unit.construction > 1):
@@ -734,7 +750,7 @@ func _settings(settings):
 		or settings.visibility > 2
 		or settings.starting_resources_multiplier not in [1, 2, 4]
 		or settings.visible_player >= settings.players.size()
-		or settings.players.size() not in [2, 4]
+		or settings.players.size() not in [2, 3, 4]
 	):
 		return false
 	var document = _scenario_document
@@ -780,7 +796,7 @@ func _settings(settings):
 			side.controller != (1 if index == 0 else 2)
 			or side.faction not in Factions.IDS
 			or side.difficulty < Difficulty.EASY
-			or side.difficulty > Difficulty.HARD
+			or side.difficulty > Difficulty.BRUTAL
 			or side.spawn_index < -1
 			or side.spawn_index_offset >= spawn_count
 			or (side.spawn_index >= 0 and side.spawn_index_offset != 0)
@@ -858,10 +874,18 @@ func _unit(unit):
 	if not unit.production.is_empty():
 		if (
 			unit.role not in Catalog.PRODUCES
-			or not _shape(unit.production, "jobs:list assembly_state:dict")
+			or not _shape(unit.production, "jobs:list assembly_state:dict auto_repeat_roles:list")
 			or unit.production.jobs.size() > 100
 		):
 			return _fail("Invalid producer queue.")
+		var options = _faction_catalog.production_options(sides[unit.player].faction, unit.role)
+		if unit.production.auto_repeat_roles.size() > options.size():
+			return _fail("Invalid auto-repeat queue.")
+		var repeat_seen = []
+		for role in unit.production.auto_repeat_roles:
+			if not role is String or role in repeat_seen or role not in options:
+				return _fail("Invalid auto-repeat role.")
+			repeat_seen.append(role)
 		if not _depth.assembly_state(unit):
 			return false
 		for job in unit.production.jobs:
@@ -974,7 +998,7 @@ func _action(action, unit, depth):
 		if not action.state.has(key):
 			return _fail("Missing action state.")
 		var value = action.state[key]
-		if kind == "EngineeringAction":
+		if kind in ["EngineeringAction", "CastMoveAction"]:
 			continue  # Checked by the dedicated command schema below.
 		var flag = (
 			key
@@ -1012,6 +1036,16 @@ func _action(action, unit, depth):
 			return _fail("Invalid action state value.")
 	if kind == "EngineeringAction" and not _depth.engineering_action(action.state, unit):
 		return false
+	if kind == "CastMoveAction":
+		if (
+			not _type(action.state.ability_id, "text")
+			or action.state.ability_id.is_empty()
+			or action.state.ability_id.length() > 64
+			or not _type(action.state.target_point, "maybevec")
+			or (action.state.target_point != null and not _position(action.state.target_point))
+			or not _unit_reference(action.state.target_unit_id)
+		):
+			return _fail("Invalid cast-move action state.")
 	if kind == "CollectTacticalCargo" and (action.state.elapsed < 0 or action.state.elapsed > 2.1):
 		return _fail("Invalid repair-crate interaction timer.")
 	if kind == "AutoAttacking":
@@ -1474,7 +1508,7 @@ func _mission(value, id, map_path):
 		core.erase("story")
 	elif core.has("story"):
 		return _fail("Unexpected campaign conversation state.")
-	if id == "command_horizon":
+	if id == "command_horizon" and not _has_campaign_scenario:
 		if not core.has("opposition"):
 			return _fail("Missing campaign opposition state.")
 		if not _opposition(core.opposition, id):
@@ -1631,6 +1665,16 @@ func _opposition(value, mission):
 
 
 func _mission_rules(value, id, map_path):
+	if _has_campaign_scenario:
+		var scen_relays = _skirmish_relays(map_path)
+		if scen_relays > 0 and value.has("relays"):
+			if not _shape(value, "relays:list") or value.relays.size() != scen_relays:
+				return _fail("Invalid skirmish relay state.")
+			for relay in value.relays:
+				if not _relay(relay):
+					return false
+			return true
+		return value.is_empty() or _fail("Unexpected mission state.")
 	if id != "" and Campaigns.is_story(id):
 		return _hero_operation(value, id)
 	if id == "command_horizon":
@@ -1740,11 +1784,13 @@ func _entity_reference(id):
 				or _neutral_ids.has(id)
 				or _poi_ids.has(id)
 				or _tactical_ids.has(id)
+				or entities.has(id)
 				or (
 					(
 						id.begins_with("unit-")
 						or id.begins_with("resource-")
 						or id.begins_with("obstacle-")
+						or id.begins_with("engineering-")
 					)
 					and id.length() <= 32
 				)
@@ -1762,9 +1808,11 @@ func _unit_reference(id):
 				id == ""
 				or id.begins_with("unit-")
 				or id.begins_with("obstacle-")
+				or id.begins_with("engineering-")
 				or _neutral_ids.has(id)
 				or _poi_ids.has(id)
 				or _tactical_ids.has(id)
+				or entities.has(id)
 			)
 			and (not entities.has(id) or entities[id].has("role"))
 		)
@@ -2141,7 +2189,7 @@ func _mobile_garrisons(units, buildings, engineering) -> bool:
 		var capacity = 6 if bunker else 4
 		if (
 			(host.role != "AdvancedTank" and not bunker)
-			or sides[host.player].faction != ("bastion" if bunker else "frontier")
+			or (not bunker and sides[host.player].faction != "frontier")
 			or not _shape(mount, "occupants:list slots:list evacuating:list")
 			or mount.occupants.size() > capacity
 			or mount.slots.size() != mount.occupants.size()
@@ -2226,6 +2274,66 @@ func _hero_operation(value, id):
 # Authored battlefields version their layouts; every other map is revision 1.
 static func _map_revision(map_path):
 	return Registry.revision(map_path)
+
+
+func _hero_beacons(beacons):
+	if beacons.size() > sides.size():
+		return _fail("Too many hero beacons.")
+	var seen_players = []
+	for beacon in beacons:
+		if not _shape(
+			beacon,
+			"player_id:text faction:text role:text position:vec remaining_seconds:num saved_xp:num"
+		):
+			return false
+		if (
+			beacon.player_id not in sides
+			or beacon.player_id in seen_players
+			or beacon.faction not in Factions.IDS
+			or beacon.faction != sides[beacon.player_id].faction
+			or beacon.role.is_empty()
+			or beacon.role.length() > 64
+			or not _position(beacon.position)
+			or beacon.remaining_seconds > 60.0
+			or beacon.saved_xp > 600.0
+		):
+			return _fail("Invalid hero beacon.")
+		seen_players.append(beacon.player_id)
+	return true
+
+
+func _campaign_scenario(scenario, mission_id):
+	if scenario.is_empty():
+		return true
+	if not _shape(
+		scenario,
+		(
+			"mission_id:text stage:int collected_black_boxes:list "
+			+ "allied_squads:list boss_parts:list phase_timer:num"
+		)
+	):
+		return false
+	if (
+		scenario.mission_id.is_empty()
+		or scenario.mission_id.length() > 64
+		or (mission_id != "" and scenario.mission_id != mission_id)
+		or scenario.stage > 32
+		or scenario.phase_timer > 86400.0
+		or scenario.collected_black_boxes.size() > 32
+		or scenario.allied_squads.size() > 64
+		or scenario.boss_parts.size() > 32
+	):
+		return _fail("Invalid campaign scenario state.")
+	for box in scenario.collected_black_boxes:
+		if not box is String or box.is_empty() or box.length() > 64:
+			return _fail("Invalid collected black box.")
+	for squad in scenario.allied_squads:
+		if not squad is Dictionary and not squad is String:
+			return _fail("Invalid allied squad.")
+	for part in scenario.boss_parts:
+		if not part is Dictionary and not part is String:
+			return _fail("Invalid boss part.")
+	return true
 
 
 func _obstacles(records):

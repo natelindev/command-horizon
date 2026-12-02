@@ -77,27 +77,38 @@ func _create_texture():
 	_drawn = 0
 
 
+func _physics_process(delta):
+	if _game.restoring or get_tree().paused:
+		return
+	_step_wear(delta)
+
+
 func _process(delta):
 	if _game.restoring:
 		return
-	if not get_tree().paused:
-		_fade_elapsed += delta
-		if _fade_elapsed >= .2:
-			advance_scars(_fade_elapsed)
-			_fade_elapsed = 0.0
+	if not is_processing() and not get_tree().paused:
+		_step_wear(delta)
 	if enabled():
-		if not get_tree().paused:
-			_elapsed += delta
-		if _elapsed >= .2:
-			_elapsed = 0.0
-			_sample_vehicles()
 		_paint()
 
 
+func _step_wear(delta):
+	_fade_elapsed += delta
+	if _fade_elapsed >= .2:
+		advance_scars(_fade_elapsed)
+		_fade_elapsed = 0.0
+	if enabled():
+		_elapsed += delta
+		if _elapsed >= .2:
+			_elapsed = 0.0
+			_sample_vehicles()
+
+
 func _sample_vehicles():
-	var units = _game.get_units()
+	var units = _game.get_units().duplicate()
 	if units.is_empty():
 		return
+	units.sort_custom(_compare_units)
 	var live = {}
 	for unit in units:
 		live[unit.get_instance_id()] = true
@@ -111,6 +122,18 @@ func _sample_vehicles():
 			continue
 		sample_vehicle(unit)
 	_cursor = (_cursor + 32) % units.size()
+
+
+static func _compare_units(a, b) -> bool:
+	var a_seed: int = int(a.get_meta("visual_seed", 0))
+	var b_seed: int = int(b.get_meta("visual_seed", 0))
+	if a_seed != b_seed:
+		return a_seed < b_seed
+	var a_id: String = String(a.get_meta("network_id", ""))
+	var b_id: String = String(b.get_meta("network_id", ""))
+	if a_id != b_id:
+		return a_id.naturalnocasecmp_to(b_id) < 0
+	return a.get_instance_id() < b.get_instance_id()
 
 
 func sample_vehicle(unit):
@@ -249,4 +272,8 @@ func capture():
 func restore(saved):
 	marks = saved.duplicate(true)
 	_last.clear()
+	_elapsed = 0.0
+	_fade_elapsed = 0.0
+	_fade_redraw_left = 3.0
+	_cursor = 0
 	_reset_texture()

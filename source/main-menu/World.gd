@@ -16,6 +16,11 @@ const TABS = [
 		"art": "res://assets/ui/art/frontier-convoy-sunset.png"
 	},
 ]
+const FACTION_PREVIEW_ROLES = {
+	"bastion": ["Infantry", "Tank", "CombatRobot", "AdvancedTank", "Helicopter"],
+	"helix": ["Infantry", "Tank", "CombatRobot", "AdvancedTank", "Helicopter"],
+	"frontier": ["Infantry", "Tank", "CombatRobot", "AdvancedTank", "Drone"],
+}
 
 var _backdrop
 var _header = {}
@@ -31,6 +36,14 @@ var _dossier_title: Label
 var _dossier_sub: Label
 var _dossier_body: VBoxContainer
 var _active_tab = 0
+var _viewport_container: SubViewportContainer
+var _viewport: SubViewport
+var _turntable: Node3D
+var _damage_fx_root: Node3D
+var _damage_active: bool = false
+var _firing_range_game: Node = null
+var _damage_toggle_btn: Button
+var _range_btn: Button
 
 
 func _ready():
@@ -99,8 +112,27 @@ func _ready():
 	_art_rect = TextureRect.new()
 	_art_rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_art_rect.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
-	_art_rect.custom_minimum_size = Vector2(260, 180)
+	_art_rect.custom_minimum_size = Vector2(260, 120)
 	art_socket.add_child(_art_rect)
+
+	var turnt_socket = PanelContainer.new()
+	turnt_socket.theme_type_variation = "HudSocket"
+	turnt_socket.custom_minimum_size = Vector2(260, 150)
+	left_col.add_child(turnt_socket)
+	_build_turntable_viewport(turnt_socket)
+
+	var sandbox_row = HBoxContainer.new()
+	sandbox_row.add_theme_constant_override("separation", 8)
+	left_col.add_child(sandbox_row)
+	_damage_toggle_btn = Button.new()
+	_damage_toggle_btn.text = tr("Toggle Damage State")
+	_damage_toggle_btn.toggle_mode = true
+	_damage_toggle_btn.toggled.connect(toggle_damage_state)
+	sandbox_row.add_child(_damage_toggle_btn)
+	_range_btn = Button.new()
+	_range_btn.text = tr("Firing Range")
+	_range_btn.pressed.connect(enter_firing_range)
+	sandbox_row.add_child(_range_btn)
 
 	var identity_row = HBoxContainer.new()
 	identity_row.add_theme_constant_override("separation", 10)
@@ -158,6 +190,7 @@ func _ready():
 	scroll.add_child(_dossier_body)
 
 	var footer = HBoxContainer.new()
+	footer.add_theme_constant_override("separation", 10)
 	page.add_child(footer)
 	var back = Button.new()
 	back.text = tr("Back")
@@ -165,6 +198,32 @@ func _ready():
 	back.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	back.pressed.connect(_back)
 	footer.add_child(back)
+
+	var footer_spacer = Control.new()
+	footer_spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	footer_spacer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	footer.add_child(footer_spacer)
+
+	var workshop_bar = HBoxContainer.new()
+	workshop_bar.name = "WorkshopBar"
+	workshop_bar.add_theme_constant_override("separation", 8)
+	footer.add_child(workshop_bar)
+
+	var editor_btn = Button.new()
+	editor_btn.name = "ScenarioEditor"
+	editor_btn.text = tr("SCENARIO EDITOR")
+	editor_btn.theme_type_variation = "BattleQuietButton"
+	editor_btn.custom_minimum_size = Vector2(150, 36)
+	editor_btn.pressed.connect(func(): _open_scene("res://source/scenario/ScenarioEditor.tscn"))
+	workshop_bar.add_child(editor_btn)
+
+	var gallery_btn = Button.new()
+	gallery_btn.name = "ModelGallery"
+	gallery_btn.text = tr("MODEL GALLERY")
+	gallery_btn.theme_type_variation = "BattleQuietButton"
+	gallery_btn.custom_minimum_size = Vector2(150, 36)
+	gallery_btn.pressed.connect(func(): _open_scene("res://source/showcase/ModelGalleryMatch.tscn"))
+	workshop_bar.add_child(gallery_btn)
 
 	_select_tab(0)
 	back.grab_focus()
@@ -187,6 +246,7 @@ func _select_tab(idx: int):
 		btn.theme_type_variation = "BattlePrimaryButton" if i == idx else "BattleQuietButton"
 
 	_art_rect.texture = load(entry.art)
+	_refresh_turntable_model(theme_faction)
 	for child in _unit_strip.get_children():
 		child.queue_free()
 	for child in _dossier_body.get_children():
@@ -217,12 +277,21 @@ func _select_tab(idx: int):
 		_left_motto.text = tr(f_data.motto)
 
 		_unit_strip.visible = true
-		for unit_type in ["Infantry", "Tank", "Walker", "Aircraft"]:
+		var preview_roles: Array = FACTION_PREVIEW_ROLES.get(
+			entry.id, ["Infantry", "Tank", "CombatRobot", "AdvancedTank"]
+		)
+		var roster = Factions.roster(entry.id)
+		for unit_type in preview_roles:
+			if not roster.allows(unit_type):
+				continue
+			if not _has_faction_icon_key(entry.id, unit_type):
+				continue
 			var icon_path = Factions.icon(entry.id, unit_type)
 			if icon_path.is_empty() or not ResourceLoader.exists(icon_path):
 				continue
 			var sock = PanelContainer.new()
 			sock.theme_type_variation = "HudSocket"
+			sock.tooltip_text = tr(Factions.title(entry.id, unit_type))
 			_unit_strip.add_child(sock)
 			var tex = TextureRect.new()
 			tex.texture = load(icon_path)
@@ -250,6 +319,16 @@ func _select_tab(idx: int):
 		_label(story_card, f_data.story, 14, ArtTheme.IVORY)
 
 
+func _has_faction_icon_key(faction_id: String, role: String) -> bool:
+	if role in Factions.Mercenaries.ROLES or role in Factions.Bastion.INFANTRY_ROLES:
+		return true
+	if faction_id == "frontier":
+		return role == "CrackRig" or Factions.Frontier.MODELS.has(role)
+	if faction_id == "helix":
+		return role == "PhaseCondenser" or Factions.HELIX_MODELS.has(role)
+	return true
+
+
 func _label(parent, text_value, font_size, color = ArtTheme.IVORY):
 	var label = Label.new()
 	label.text = tr(text_value)
@@ -267,5 +346,158 @@ func _unhandled_input(event):
 		_back()
 
 
+func _open_scene(path: String) -> void:
+	var transition = get_node_or_null("/root/ScreenTransition")
+	if transition != null and transition.has_method("goto_scene"):
+		transition.goto_scene(path)
+	else:
+		get_tree().change_scene_to_file(path)
+
+
 func _back():
-	get_tree().change_scene_to_file("res://source/main-menu/Main.tscn")
+	_open_scene("res://source/main-menu/Main.tscn")
+
+
+func _current_faction() -> String:
+	var entry: Dictionary = TABS[clampi(_active_tab, 0, TABS.size() - 1)]
+	return "bastion" if entry.id == "split" else str(entry.id)
+
+
+func _build_turntable_viewport(parent: Control) -> void:
+	_viewport_container = SubViewportContainer.new()
+	_viewport_container.name = "CodexTurntableContainer"
+	_viewport_container.stretch = true
+	_viewport_container.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_viewport_container.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	parent.add_child(_viewport_container)
+	_viewport = SubViewport.new()
+	_viewport.name = "CodexTurntableViewport"
+	_viewport.own_world_3d = true
+	_viewport.transparent_bg = true
+	_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	_viewport_container.add_child(_viewport)
+	var cam := Camera3D.new()
+	cam.name = "TurntableCamera"
+	cam.look_at_from_position(Vector3(0.0, 2.2, 4.2), Vector3(0.0, 0.5, 0.0), Vector3.UP)
+	_viewport.add_child(cam)
+	var light := DirectionalLight3D.new()
+	light.rotation_degrees = Vector3(-42.0, 35.0, 0.0)
+	_viewport.add_child(light)
+	_turntable = Node3D.new()
+	_turntable.name = "TurntableRoot"
+	_viewport.add_child(_turntable)
+	_damage_fx_root = Node3D.new()
+	_damage_fx_root.name = "DamageEffects"
+	_turntable.add_child(_damage_fx_root)
+
+
+func _refresh_turntable_model(fac: String) -> void:
+	if _turntable == null:
+		return
+	for child in _turntable.get_children():
+		if child != _damage_fx_root:
+			_turntable.remove_child(child)
+			child.queue_free()
+	var model = Factions.model_geometry(fac, "Tank", 0.9)
+	if model != null:
+		model.name = "ShowcaseTank"
+		_turntable.add_child(model)
+	toggle_damage_state(_damage_active)
+
+
+func _process(delta: float) -> void:
+	if _turntable != null:
+		_turntable.rotation.y = fmod(_turntable.rotation.y + delta * 0.6, TAU)
+
+
+func active_damage_profile() -> String:
+	if not _damage_active:
+		return ""
+	match _current_faction():
+		"bastion":
+			return "bastion_diesel_smoke_hull_fire"
+		"helix":
+			return "helix_cyan_plasma_repulsor_wobble"
+		"frontier":
+			return "frontier_radiator_steam_engine_backfire"
+	return ""
+
+
+func toggle_damage_state(damaged: bool) -> void:
+	_damage_active = damaged
+	if _damage_toggle_btn != null:
+		_damage_toggle_btn.set_pressed_no_signal(damaged)
+	if _damage_fx_root == null:
+		return
+	for child in _damage_fx_root.get_children():
+		_damage_fx_root.remove_child(child)
+		child.queue_free()
+	if not damaged:
+		return
+	var fac := _current_faction()
+	match fac:
+		"bastion":
+			var smoke := Node3D.new()
+			smoke.name = "DieselSmoke"
+			smoke.add_to_group("diesel")
+			_damage_fx_root.add_child(smoke)
+			var fire := Node3D.new()
+			fire.name = "HullFire"
+			fire.add_to_group("hull_fire")
+			_damage_fx_root.add_child(fire)
+		"helix":
+			var leak := Node3D.new()
+			leak.name = "CyanPlasmaLeak"
+			leak.add_to_group("plasma")
+			_damage_fx_root.add_child(leak)
+			var wobble := Node3D.new()
+			wobble.name = "RepulsorWobble"
+			wobble.add_to_group("repulsor_wobble")
+			_damage_fx_root.add_child(wobble)
+		"frontier":
+			var steam := Node3D.new()
+			steam.name = "RadiatorSteam"
+			steam.add_to_group("steam")
+			_damage_fx_root.add_child(steam)
+			var backfire := Node3D.new()
+			backfire.name = "EngineBackfire"
+			backfire.add_to_group("backfire")
+			_damage_fx_root.add_child(backfire)
+
+
+func enter_firing_range() -> Node:
+	if is_instance_valid(_firing_range_game) and not _firing_range_game.is_queued_for_deletion():
+		return _firing_range_game
+	var ms_cls = load("res://source/data-model/MatchSettings.gd")
+	var ps_cls = load("res://source/data-model/PlayerSettings.gd")
+	var scn = load("res://source/match/Skirmish.tscn")
+	var map_path := "res://source/match/maps/battlefields/DesertFrontierMap.tscn"
+	var map_scn = load(map_path)
+	if ms_cls == null or ps_cls == null or scn == null or map_scn == null:
+		return null
+	var settings = ms_cls.new()
+	settings.skirmish = true
+	settings.advanced_start = true
+	settings.map_path = map_path
+	settings.mission_id = ""
+	var fac := _current_faction()
+	var opp := "helix" if fac == "bastion" else "bastion"
+	for i in 2:
+		var p = ps_cls.new()
+		p.controller = 1 if i == 0 else 2
+		p.faction = fac if i == 0 else opp
+		p.color = Constants.Player.COLORS[i]
+		p.difficulty = 0
+		settings.players.append(p)
+	var game: Node = scn.instantiate()
+	game.settings = settings
+	game.map = map_scn.instantiate()
+	_firing_range_game = game
+	get_tree().root.add_child(game)
+	return game
+
+
+func _exit_tree() -> void:
+	if is_instance_valid(_firing_range_game) and not _firing_range_game.is_queued_for_deletion():
+		_firing_range_game.queue_free()
+		_firing_range_game = null

@@ -12,7 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 ENGINE = Path("tmp/tooling/godot-4.7.2/Godot.app/Contents/MacOS/Godot")
 LAUNCHERS = {
     "play-skirmish.command": "res://source/main-menu/Play.tscn",
-    "play-bastion.command": "res://source/match/BastionDemo.tscn",
 }
 
 

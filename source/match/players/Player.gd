@@ -28,6 +28,8 @@ const PowerGrid = preload("res://source/match/economy/PowerGrid.gd")
 		if _native_team_store != null:
 			_native_team_store.set_team(self, team, _native_alliance_standard)
 @export var spawn_index = -1
+@export var handicap: float = 1.0
+@export var personality: String = "balanced"
 
 var technology = null
 var signatures = null
@@ -135,6 +137,8 @@ func _ready():
 		signatures = load("res://source/match/combat/FactionSignatures.gd").new()
 		signatures.name = "FactionSignatures"
 		add_child(signatures)
+	if faction == "frontier":
+		load("res://source/match/economy/FrontierAirContracts.gd").get_for(self)
 
 
 func _production_power_warning(_prototype, producer):

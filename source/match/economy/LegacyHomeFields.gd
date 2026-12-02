@@ -90,12 +90,14 @@ static func standardize(game) -> bool:
 			var node = nodes[slot]
 			if slot < 5:
 				node.set("resource_a", Stocks.STOCKS.home[0])
+				node.is_home_field = true
 				node.relocate_field(
 					map.ground_point(plan.points[slot]), map.ground_point(plan.origin)
 				)
 			elif slot == 5:
 				var replacement = raw_scene.instantiate()
 				replacement.resource_a = Stocks.STOCKS.home[0]
+				replacement.is_home_field = true
 				node.get_parent().add_child(replacement)
 				replacement.relocate_field(
 					map.ground_point(plan.points[slot]), map.ground_point(plan.origin)

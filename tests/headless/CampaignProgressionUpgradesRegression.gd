@@ -5,6 +5,9 @@ const Catalog = preload("res://source/match/campaign/CampaignCatalog.gd")
 
 func _run():
 	root.get_node("SaveManager").autosaves_enabled = false
+	root.get_node("Globals").options.restore(
+		{"screen": 1, "edge_scrolling": false, "language": "en"}
+	)
 	path = "user://progression-upgrade-test-%d.json" % OS.get_process_id()
 	var hub_path = path + ".hub"
 
@@ -12,27 +15,27 @@ func _run():
 	var progress = Progress.new()
 	progress.read_progress(path)
 	_check(
-		progress.is_operation_unlocked("first_orders", "bastion"),
+		progress.is_operation_unlocked("supply_line", "bastion"),
 		"First Bastion mission should be unlocked by default"
 	)
 	_check(
-		not progress.is_operation_unlocked("supply_line", "bastion"),
+		not progress.is_operation_unlocked("first_orders", "bastion"),
 		"Second Bastion mission should be locked initially"
 	)
 	_check(
-		progress.next_uncompleted_operation("bastion") == "first_orders",
-		"Next uncompleted operation should be first_orders"
+		progress.next_uncompleted_operation("bastion") == "supply_line",
+		"Next uncompleted operation should be supply_line"
 	)
 
-	# Complete first_orders
-	_check(progress.record_victory(false, path), "Failed to record first orders victory")
+	# Complete supply_line
+	_check(progress.record_supply_victory(path), "Failed to record supply line victory")
 	_check(
-		progress.is_operation_unlocked("supply_line", "bastion"),
+		progress.is_operation_unlocked("first_orders", "bastion"),
 		"Second Bastion mission should unlock after completing first"
 	)
 	_check(
-		progress.next_uncompleted_operation("bastion") == "supply_line",
-		"Next uncompleted operation should advance to supply_line"
+		progress.next_uncompleted_operation("bastion") == "first_orders",
+		"Next uncompleted operation should advance to first_orders"
 	)
 	_check(
 		not progress.is_operation_unlocked("split_signal", "bastion"),
@@ -41,12 +44,12 @@ func _run():
 
 	# 2. Test Catalog next_operation
 	_check(
-		Catalog.next_operation("first_orders") == "supply_line",
-		"next_operation from first_orders should be supply_line"
+		Catalog.next_operation("supply_line") == "first_orders",
+		"next_operation from supply_line should be first_orders"
 	)
 	_check(
-		Catalog.next_operation("supply_line") == "split_signal",
-		"next_operation from supply_line should be split_signal"
+		Catalog.next_operation("first_orders") == "split_signal",
+		"next_operation from first_orders should be split_signal"
 	)
 	_check(
 		Catalog.next_operation("command_horizon") == "",
@@ -58,13 +61,12 @@ func _run():
 	state.read_state(hub_path)
 	_check(
 		state.total_points_earned("bastion", progress) == 100,
-		"Completing one mission should award 100 points, got %d"
-		% state.total_points_earned("bastion", progress)
+		(
+			"Completing one mission should award 100 points, got %d"
+			% state.total_points_earned("bastion", progress)
+		)
 	)
-	_check(
-		state.points_available("bastion", progress) == 100,
-		"100 points should be available"
-	)
+	_check(state.points_available("bastion", progress) == 100, "100 points should be available")
 
 	# Add a commendation (+50 bonus points)
 	state.commendations.append("supply_line")
@@ -91,14 +93,8 @@ func _run():
 		state.purchase_upgrade("bastion", "weapons_1", hub_path, progress),
 		"purchase_upgrade weapons_1 should succeed"
 	)
-	_check(
-		state.has_upgrade("bastion", "weapons_1"),
-		"State should reflect weapons_1 upgrade"
-	)
-	_check(
-		state.points_spent("bastion") == 100,
-		"Spent points should be 100"
-	)
+	_check(state.has_upgrade("bastion", "weapons_1"), "State should reflect weapons_1 upgrade")
+	_check(state.points_spent("bastion") == 100, "Spent points should be 100")
 	_check(
 		state.points_available("bastion", progress) == 50,
 		"Available points should be 50 after spending 100"
@@ -109,21 +105,15 @@ func _run():
 	)
 
 	# 5. Test Respec / Refund
-	_check(
-		state.reset_upgrades("bastion", hub_path),
-		"reset_upgrades should succeed"
-	)
-	_check(
-		not state.has_upgrade("bastion", "weapons_1"),
-		"weapons_1 should be cleared after reset"
-	)
+	_check(state.reset_upgrades("bastion", hub_path), "reset_upgrades should succeed")
+	_check(not state.has_upgrade("bastion", "weapons_1"), "weapons_1 should be cleared after reset")
 	_check(
 		state.points_spent("bastion") == 0 and state.points_available("bastion", progress) == 150,
 		"All points should be refunded after reset"
 	)
 
-	# Re-buy weapons_1 and tandem_rockets (after adding supply_line victory for more points)
-	_check(progress.record_supply_victory(path), "Failed to record supply line victory")
+	# Re-buy weapons_1 and tandem_rockets (after adding first_orders victory for more points)
+	_check(progress.record_victory(false, path), "Failed to record first orders victory")
 	_check(
 		state.total_points_earned("bastion", progress) == 250,
 		"2 completed operations + 1 commendation should equal 250 pts"
@@ -136,10 +126,7 @@ func _run():
 		state.purchase_upgrade("bastion", "tandem_rockets", hub_path, progress),
 		"Buying tandem_rockets for 150 pts should succeed"
 	)
-	_check(
-		state.points_available("bastion", progress) == 0,
-		"All 250 points should now be spent"
-	)
+	_check(state.points_available("bastion", progress) == 0, "All 250 points should now be spent")
 
 	# 6. Test Upgrade Application in Match
 	await _make_match()
@@ -171,8 +158,8 @@ func _run():
 		"Victory overlay must include NextOperationButton"
 	)
 	_check(
-		next_btn.text.contains("Supply Line"),
-		"NextOperationButton text should contain next operation name (Supply Line)"
+		next_btn.text.contains("Split Signal"),
+		"NextOperationButton text should contain next operation name (Split Signal)"
 	)
 
 	var debrief = game.hud._overlay.find_child("StoryDebrief", true, false)

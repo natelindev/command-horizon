@@ -22,7 +22,6 @@ func _ready():
 	MatchSignals.unit_damaged.connect(_on_unit_damaged)
 	MatchSignals.unit_killed.connect(_on_unit_killed)
 	MatchSignals.unit_died.connect(_on_unit_died)
-	MatchSignals.unit_production_started.connect(_on_production_started)
 	MatchSignals.unit_production_finished.connect(_on_production_finished)
 	MatchSignals.not_enough_resources_for_production.connect(_on_not_enough_resources)
 	MatchSignals.not_enough_resources_for_construction.connect(_on_not_enough_resources)
@@ -50,8 +49,6 @@ func _exit_tree():
 		MatchSignals.unit_killed.disconnect(_on_unit_killed)
 	if MatchSignals.unit_died.is_connected(_on_unit_died):
 		MatchSignals.unit_died.disconnect(_on_unit_died)
-	if MatchSignals.unit_production_started.is_connected(_on_production_started):
-		MatchSignals.unit_production_started.disconnect(_on_production_started)
 	if MatchSignals.unit_production_finished.is_connected(_on_production_finished):
 		MatchSignals.unit_production_finished.disconnect(_on_production_finished)
 	if MatchSignals.not_enough_resources_for_production.is_connected(_on_not_enough_resources):

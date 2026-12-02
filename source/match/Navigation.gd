@@ -9,6 +9,8 @@ var distance_frame = -1
 var distance_cache = {}
 var connectivity_cache = {}
 var _static_obstacles = []
+var _last_avoidance_rids := {}
+var _avoidance_order_dirty := false
 
 @onready var air = find_child("Air")
 @onready var terrain = find_child("Terrain")
@@ -17,11 +19,15 @@ var _static_obstacles = []
 
 
 func _ready():
+	process_physics_priority = -40000
+	var sync_node = _AvoidanceSync.new()
+	sync_node.name = "AvoidanceSync"
+	add_child(sync_node)
 	await _match.ready
 	_setup_static_obstacles()
 
 
-func _process(_delta):
+func _physics_process(_delta):
 	if (
 		terrain._map_geometry == null
 		or terrain._navigation_region.navigation_mesh.get_polygon_count() == 0
@@ -101,3 +107,64 @@ func _setup_static_obstacles():
 			Constants.Match.Navigation.AVOIDANCE_UNITS | Constants.Match.Navigation.AVOIDANCE_STATIC
 		)
 		_static_obstacles.append(obstacle)
+
+
+func mark_avoidance_order_dirty() -> void:
+	_avoidance_order_dirty = true
+
+
+func sync_avoidance_order(force: bool = false) -> void:
+	if not is_instance_valid(_match) or terrain == null or not terrain._is_deterministic():
+		return
+	if get_tree() != null and get_tree().paused:
+		return
+	var units = _match.get_units()
+	var current_rids := {}
+	var changed := force or _avoidance_order_dirty
+	for unit in units:
+		if not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
+		var mv = unit.get_node_or_null("Movement")
+		if mv == null or not mv.is_inside_tree() or not mv.avoidance_enabled:
+			continue
+		var rid: RID = mv.get_rid()
+		if NavigationServer3D.agent_get_paused(rid):
+			continue
+		current_rids[rid] = true
+		if not _last_avoidance_rids.has(rid):
+			changed = true
+	if not changed and current_rids.size() == _last_avoidance_rids.size():
+		return
+	_avoidance_order_dirty = false
+	_last_avoidance_rids = current_rids
+	var items: Array = []
+	for unit in units:
+		if not is_instance_valid(unit) or unit.is_queued_for_deletion():
+			continue
+		var mv = unit.get_node_or_null("Movement")
+		if mv == null or not mv.is_inside_tree() or not mv.avoidance_enabled:
+			continue
+		var rid: RID = mv.get_rid()
+		if NavigationServer3D.agent_get_paused(rid):
+			continue
+		var net_id := str(unit.get_meta("network_id", ""))
+		if net_id.is_empty():
+			net_id = str(unit.name)
+		items.append([net_id, rid])
+	items.sort_custom(func(a, b): return a[0].naturalnocasecmp_to(b[0]) < 0)
+	for item in items:
+		NavigationServer3D.agent_set_avoidance_enabled(item[1], false)
+	for item in items:
+		NavigationServer3D.agent_set_avoidance_enabled(item[1], true)
+
+
+class _AvoidanceSync:
+	extends Node
+
+	func _ready():
+		process_physics_priority = 99999
+
+	func _physics_process(_delta):
+		var nav = get_parent()
+		if nav != null:
+			nav.sync_avoidance_order()

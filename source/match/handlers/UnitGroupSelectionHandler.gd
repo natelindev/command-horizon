@@ -10,7 +10,10 @@ var subgroups = preload("res://source/match/handlers/SubgroupSelection.gd").new(
 
 var _set_action_names = [null]
 var _get_action_names = [null]
+var _steal_action_names = [null]
+var _append_action_names = [null]
 var _unit_group_names = [null]
+const FORMATION_ORDER = ["line", "box", "flank", "staggered"]
 var _last_access_id = -1
 var _last_access_time = -1
 var _last_combat_select_time = -1
@@ -25,6 +28,8 @@ func _ready():
 	for group_id in range(1, 10):
 		_set_action_names.append("unit_groups_set_{0}".format([group_id]))
 		_get_action_names.append("unit_groups_access_{0}".format([group_id]))
+		_steal_action_names.append("unit_groups_steal_{0}".format([group_id]))
+		_append_action_names.append("unit_groups_append_{0}".format([group_id]))
 		_unit_group_names.append("unit_group_{0}".format([group_id]))
 
 
@@ -57,7 +62,19 @@ func _input(event):
 		center_on_headquarters()
 		get_viewport().set_input_as_handled()
 		return
+	if Bindings.pressed(event, "cycle_formation"):
+		cycle_formation()
+		get_viewport().set_input_as_handled()
+		return
 	for group_id in range(1, 10):
+		if Bindings.pressed(event, _steal_action_names[group_id]):
+			steal_to_group(group_id)
+			get_viewport().set_input_as_handled()
+			return
+		if Bindings.pressed(event, _append_action_names[group_id]):
+			append_to_group(group_id)
+			get_viewport().set_input_as_handled()
+			return
 		if Bindings.pressed(event, _set_action_names[group_id]):
 			if "shift_pressed" in event and event.shift_pressed:
 				append_to_group(group_id)
@@ -151,6 +168,41 @@ func append_to_group(group_id: int):
 	groups_changed.emit()
 
 
+func steal_to_group(group_id: int):
+	for unit in get_tree().get_nodes_in_group("selected_units"):
+		if unit.is_in_group("controlled_units"):
+			for other_id in range(1, 10):
+				if other_id != group_id and unit.is_in_group(_unit_group_names[other_id]):
+					unit.remove_from_group(_unit_group_names[other_id])
+			if not unit.is_in_group(_unit_group_names[group_id]):
+				unit.add_to_group(_unit_group_names[group_id])
+	groups_changed.emit()
+
+
+func cycle_formation():
+	var selected = get_tree().get_nodes_in_group("selected_units").filter(
+		func(u):
+			return (
+				is_instance_valid(u)
+				and not u.is_queued_for_deletion()
+				and u.is_in_group("controlled_units")
+				and "manual_orders" in u
+				and u.manual_orders != null
+			)
+	)
+	if selected.is_empty():
+		return
+	var current: String = String(selected[0].manual_orders.formation)
+	var idx := FORMATION_ORDER.find(current)
+	var next_form: String = FORMATION_ORDER[(idx + 1) % FORMATION_ORDER.size()]
+	for u in selected:
+		u.manual_orders.formation = next_form
+	var game = find_parent("Match")
+	if is_instance_valid(game) and "hud" in game and is_instance_valid(game.hud):
+		if game.hud.has_method("show_notice"):
+			game.hud.show_notice(tr("Formation: %s") % tr(next_form.capitalize()))
+
+
 func select_all_combat_units():
 	subgroups.changed()
 	var combat_units = get_tree().get_nodes_in_group("controlled_units").filter(
@@ -161,7 +213,7 @@ func select_all_combat_units():
 				and u.hp != null
 				and u.hp > 0
 				and "type" in u
-				and u.type != "Worker"
+				and u.type not in ["Worker", "RepairRobot", "Drone"]
 				and not u.is_in_group("structures")
 				and not "is_constructed" in u
 				and ("movement_speed" in u and u.movement_speed > 0)

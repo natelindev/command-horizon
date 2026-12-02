@@ -50,18 +50,22 @@ const DEFAULTS = {
 	"weather_particles": true,
 	"living_world": true,
 	"menu_motion": true,
-	"health_bars": 0
+	"health_bars": 2,
+	"onboarding_seen": false,
+	"quick_cast": 0
 }
 @export var screen: Screen = Screen.FULL
 @export var mouse_restricted = false
-@export var health_bars = 0
+@export var health_bars = 2
+@export var onboarding_seen: bool = false
+@export var quick_cast: int = 0
 @export var master_volume = 0.8
 @export var voice_volume = 0.8
 @export var effects_volume = 0.75
 @export var ambience_volume = 0.55
 @export var music_volume = 0.5
 @export var language = "zh_CN" if OS.get_locale_language() == "zh" else "en"
-@export var subtitles = false
+@export var subtitles = default_subtitles(OS.get_locale_language())
 @export var ownership_symbols = true
 @export var subtitle_size = 22
 @export var interface_scale = 1.0
@@ -103,6 +107,12 @@ var _display_until = 0
 var _display_next = 0
 
 
+static func default_subtitles(
+	locale_language: String = OS.get_locale_language(), ui_language: String = "en"
+) -> bool:
+	return (not locale_language.is_empty() and locale_language != "en") or ui_language != "en"
+
+
 func capture():
 	var result = {}
 	for key in DEFAULTS:
@@ -118,6 +128,13 @@ func restore(values):
 		else:
 			set(key, DEFAULTS[key])
 	apply()
+
+
+func reset_defaults():
+	var values := DEFAULTS.duplicate()
+	values["language"] = language
+	values["subtitles"] = default_subtitles(OS.get_locale_language(), language)
+	restore(values)
 
 
 func apply():

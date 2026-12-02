@@ -52,18 +52,20 @@ func _enemy(shot, target) -> bool:
 
 func _impact(grenade):
 	var building = grenade.building.get_ref() if grenade.building != null else null
+	var is_neutral = is_instance_valid(building) and building.is_in_group("neutral_buildings")
+	var is_bunker = is_instance_valid(building) and building.is_in_group("field_bunkers")
 	if (
 		is_instance_valid(building)
-		and building.is_in_group("neutral_buildings")
-		and building.habitable
+		and ((is_neutral and building.habitable) or is_bunker)
 		and building.hp > 0.0
 	):
+		var dmg = BREACH_DAMAGE * 1.5 if is_bunker else BREACH_DAMAGE
 		var survivors = []
 		for occupant in building.occupants.duplicate():
 			if not _enemy(grenade.shot, occupant):
 				continue
 			occupant.receive_damage(
-				grenade.shot.feedback_source(), BREACH_DAMAGE, grenade.point, {"kind": "warhead"}
+				grenade.shot.feedback_source(), dmg, grenade.point, {"kind": "warhead"}
 			)
 			if is_instance_valid(occupant) and occupant.hp > 0.0:
 				survivors.append(occupant)

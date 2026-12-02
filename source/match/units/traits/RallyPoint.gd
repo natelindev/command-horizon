@@ -48,14 +48,19 @@ func is_assigned():
 
 func clear_assignment():
 	var gate = load("res://source/match/network/NetworkGate.gd")
-	if gate.intercept(
-		_unit,
-		{
-			"kind": "rally",
-			"unit": gate.id_for(_unit),
-			"point": gate.Protocol.quantize(_unit.global_position)
-		}
-	):
+	var session = gate.session_for(_unit)
+	var recorder = gate.recorder_for(_unit) if session == null else null
+	if session != null or (recorder != null and (recorder._started or recorder._finished)):
+		var unit_id = gate.id_for(_unit)
+		if not unit_id.is_empty() and _unit.global_position.is_finite():
+			gate.intercept(
+				_unit,
+				{
+					"kind": "rally",
+					"unit": unit_id,
+					"point": gate.Protocol.quantize(_unit.global_position)
+				}
+			)
 		return
 	target_unit = null
 	_reset_position_to_parent()

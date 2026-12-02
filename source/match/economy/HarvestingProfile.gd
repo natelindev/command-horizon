@@ -7,6 +7,8 @@ const PHASE_CHANNEL = 1.2
 const SELF_REPAIR_RATE = 1.5
 const SELF_REPAIR_DELAY = 5.0
 const SMELTING_BONUS = 0.15
+const CONDENSER_BOOST_RADIUS = 14.0
+const CONDENSER_BOOST_DURATION = 10.0
 
 var faction: String
 var cargo_capacity: int
@@ -56,3 +58,27 @@ static func deliver(worker, structure):
 	worker.player.resource_b += worker.resource_b
 	worker.resource_a = 0
 	worker.resource_b = 0
+	if worker.player.faction == "helix":
+		apply_delivery_boost(worker)
+
+
+static func apply_delivery_boost(worker) -> int:
+	if not is_instance_valid(worker) or worker.player == null or worker.player.faction != "helix":
+		return 0
+	var boosted := 0
+	var pos: Vector3 = worker.global_position_yless
+	var limit_sq := CONDENSER_BOOST_RADIUS * CONDENSER_BOOST_RADIUS
+	for unit in worker.player.live_units():
+		if (
+			is_instance_valid(unit)
+			and unit.type == "PhaseCondenser"
+			and unit.hp != null
+			and unit.hp > 0.0
+			and (not unit.has_method("is_constructed") or unit.is_constructed())
+			and "refining" in unit
+			and unit.refining != null
+			and unit.global_position_yless.distance_squared_to(pos) <= limit_sq
+		):
+			unit.refining.boost_left = maxf(unit.refining.boost_left, CONDENSER_BOOST_DURATION)
+			boosted += 1
+	return boosted

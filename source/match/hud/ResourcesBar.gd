@@ -208,6 +208,11 @@ func _refresh_assignments():
 		)
 
 
+func _notification(what):
+	if what == NOTIFICATION_TRANSLATION_CHANGED:
+		_refresh()
+
+
 func _process(delta):
 	_elapsed += delta / maxf(Engine.time_scale, 0.001)
 	if _elapsed >= 0.5:

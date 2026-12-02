@@ -8,3 +8,5 @@ extends Resource
 
 @export var faction = "bastion"
 @export var difficulty = 1
+@export var handicap: float = 1.0
+@export var personality: String = "balanced"

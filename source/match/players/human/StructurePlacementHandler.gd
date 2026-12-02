@@ -15,6 +15,12 @@ const Factions = preload("res://source/match/FactionCatalog.gd")
 const Footprint = preload("res://source/match/utils/Footprint.gd")
 const ROTATION_BY_KEY_STEP = 45.0
 const ROTATION_DEAD_ZONE_DISTANCE = 0.1
+const GRID_SNAP = 1.0
+const SMELTER_TETHER_RADIUS = 15.0
+const CONDENSER_EXCLUSION_RADIUS = 8.0
+const CONDENSER_LATTICE_RADIUS = 14.0
+const REPAIR_DEPOT_RADIUS = 5.0
+const POWER_OVERDRIVE_RADIUS = 12.0
 
 const MATERIALS_ROOT = "res://source/match/resources/materials/"
 const BLUEPRINT_VALID_PATH = MATERIALS_ROOT + "blueprint_valid.material.tres"
@@ -28,6 +34,9 @@ var _pending_structure_navmap_rid = null
 var _pending_structure_prototype = null
 var _blueprint_rotating = false
 var _placement_range = null
+var _preview_rings: Array = []
+var _exclusion_rings: Array = []
+var _tethers: Array = []
 var _feedback
 var _footprint
 var _blueprint_materials = []
@@ -310,6 +319,7 @@ func _start_structure_placement(structure_prototype):
 	if _placement_range != null:
 		add_child(_placement_range)
 		_placement_range.position = blueprint_origin
+	_setup_structure_previews(role, blueprint_origin)
 	temporary_structure_instance.free()
 	_set_blueprint_position(get_viewport().get_mouse_position())
 	var validity = _calculate_blueprint_position_validity()
@@ -317,14 +327,137 @@ func _start_structure_placement(structure_prototype):
 	_update_blueprint_color(validity == BlueprintPositionValidity.VALID)
 
 
+func _snap_to_grid(pos: Vector3) -> Vector3:
+	if Input.is_key_pressed(KEY_ALT):
+		return pos
+	var sx := roundf(pos.x / GRID_SNAP) * GRID_SNAP
+	var sz := roundf(pos.z / GRID_SNAP) * GRID_SNAP
+	var sy := pos.y
+	if _match != null and _match.map != null and _match.map.has_method("height_at"):
+		sy = float(_match.map.height_at(Vector2(sx, sz)))
+	return Vector3(sx, sy, sz)
+
+
+func _make_preview_ring(radius: float, color: Color) -> MeshInstance3D:
+	var ring = MeshInstance3D.new()
+	var torus = TorusMesh.new()
+	torus.inner_radius = maxf(0.1, radius - 0.09)
+	torus.outer_radius = radius + 0.09
+	torus.rings = 48
+	torus.ring_segments = 6
+	ring.mesh = torus
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = color
+	mat.emission_energy_multiplier = 0.9
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ring.material_override = mat
+	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return ring
+
+
+func _setup_structure_previews(role: String, origin: Vector3) -> void:
+	_clear_structure_previews()
+	if role == "RepairDepot":
+		var r = _make_preview_ring(REPAIR_DEPOT_RADIUS, Color(0.42, 0.92, 0.65, 0.65))
+		add_child(r)
+		r.global_position = origin + Vector3.UP * 0.08
+		_preview_rings.append(r)
+	elif role == "PowerPlant" and _player.faction == "helix":
+		var r = _make_preview_ring(POWER_OVERDRIVE_RADIUS, Color(0.38, 0.88, 0.98, 0.55))
+		add_child(r)
+		r.global_position = origin + Vector3.UP * 0.08
+		_preview_rings.append(r)
+	elif role == "ForwardRefinery":
+		var r = _make_preview_ring(SMELTER_TETHER_RADIUS, Color(0.95, 0.78, 0.34, 0.55))
+		add_child(r)
+		r.global_position = origin + Vector3.UP * 0.08
+		_preview_rings.append(r)
+	elif role == "PhaseCondenser":
+		var lat = _make_preview_ring(CONDENSER_LATTICE_RADIUS, Color(0.38, 0.88, 0.98, 0.50))
+		add_child(lat)
+		lat.global_position = origin + Vector3.UP * 0.08
+		_preview_rings.append(lat)
+		for u in _player.get_children():
+			if (
+				is_instance_valid(u)
+				and not u.is_queued_for_deletion()
+				and "type" in u
+				and u.type == "PhaseCondenser"
+			):
+				var ex = _make_preview_ring(CONDENSER_EXCLUSION_RADIUS, Color(0.95, 0.28, 0.25, 0.65))
+				add_child(ex)
+				ex.global_position = u.global_position + Vector3.UP * 0.09
+				_exclusion_rings.append(ex)
+
+
+func _refresh_structure_previews() -> void:
+	if not is_instance_valid(_active_blueprint_node):
+		return
+	var origin: Vector3 = _active_blueprint_node.global_position
+	for ring in _preview_rings:
+		if is_instance_valid(ring):
+			ring.global_position = origin + Vector3.UP * 0.08
+	var role: String = (
+		String(_pending_structure_prototype.resource_path).get_file().get_basename()
+		if _pending_structure_prototype != null
+		else ""
+	)
+	if role == "ForwardRefinery":
+		for t in _tethers:
+			if is_instance_valid(t):
+				t.queue_free()
+		_tethers.clear()
+		var max_sq := SMELTER_TETHER_RADIUS * SMELTER_TETHER_RADIUS
+		var deposits := get_tree().get_nodes_in_group("resource_units")
+		for dep in deposits:
+			if not is_instance_valid(dep) or dep.is_queued_for_deletion():
+				continue
+			var d_pos: Vector3 = dep.global_position
+			var flat_a := Vector2(origin.x, origin.z)
+			var flat_b := Vector2(d_pos.x, d_pos.z)
+			var dist_sq := flat_a.distance_squared_to(flat_b)
+			if dist_sq <= max_sq and dist_sq > 0.01:
+				var beam = MeshInstance3D.new()
+				var box = BoxMesh.new()
+				var dist = sqrt(dist_sq)
+				box.size = Vector3(0.14, 0.05, dist)
+				beam.mesh = box
+				var mat = StandardMaterial3D.new()
+				mat.albedo_color = Color(0.98, 0.80, 0.26, 0.82)
+				mat.emission_enabled = true
+				mat.emission = Color(0.98, 0.80, 0.26)
+				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				beam.material_override = mat
+				beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+				add_child(beam)
+				var mid = (origin + d_pos) * 0.5 + Vector3.UP * 0.2
+				beam.global_position = mid
+				beam.look_at(d_pos + Vector3.UP * 0.2, Vector3.UP)
+				_tethers.append(beam)
+
+
+func _clear_structure_previews() -> void:
+	for arr in [_preview_rings, _exclusion_rings, _tethers]:
+		for item in arr:
+			if is_instance_valid(item):
+				item.queue_free()
+		arr.clear()
+
+
 func _set_blueprint_position(mouse_pos_2d):
 	var mouse_pos_3d = get_viewport().get_camera_3d().get_ray_intersection(mouse_pos_2d)
 	if mouse_pos_3d == null:
 		return
-	_active_blueprint_node.global_transform.origin = mouse_pos_3d
-	_feedback.world_position = mouse_pos_3d
+	var final_pos = _snap_to_grid(mouse_pos_3d)
+	_active_blueprint_node.global_transform.origin = final_pos
+	_feedback.world_position = final_pos
 	if is_instance_valid(_placement_range):
-		_placement_range.global_position = mouse_pos_3d + Vector3.UP * .065
+		_placement_range.global_position = final_pos + Vector3.UP * .065
+	_refresh_structure_previews()
 
 
 func _update_blueprint_color(blueprint_position_is_valid):
@@ -336,11 +469,13 @@ func _update_blueprint_color(blueprint_position_is_valid):
 			child.material_override = material_to_set
 	if is_instance_valid(_footprint):
 		_footprint.refresh(_active_blueprint_node.global_transform, blueprint_position_is_valid)
+	_refresh_structure_previews()
 
 
 func _cancel_structure_placement():
 	if _structure_placement_started():
 		_feedback.clear()
+		_clear_structure_previews()
 		_active_blueprint_node.queue_free()
 		_active_blueprint_node = null
 		if is_instance_valid(_placement_range):

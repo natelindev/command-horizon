@@ -73,7 +73,12 @@ func _axis_boundaries(origin: float, length: float) -> PackedFloat32Array:
 	return result
 
 
-func rebake(nodes: Array, source: NavigationMeshSourceGeometryData3D, finished: Callable):
+func rebake(
+	nodes: Array,
+	source: NavigationMeshSourceGeometryData3D,
+	finished: Callable,
+	synchronous: bool = false
+):
 	assert(_active == 0 and _pending.is_empty())
 	var current := {}
 	var changed: Array[Rect2] = []
@@ -134,6 +139,16 @@ func rebake(nodes: Array, source: NavigationMeshSourceGeometryData3D, finished: 
 	last_baked_tiles = _pending.size()
 	_source = source
 	_finished = finished
+	if synchronous:
+		while not _pending.is_empty():
+			var index: int = _pending.pop_back()
+			NavigationServer3D.bake_from_source_geometry_data(meshes[index], _source)
+		_source = null
+		var callback := _finished
+		_finished = Callable()
+		if callback.is_valid():
+			callback.call()
+		return
 	_start_jobs()
 
 

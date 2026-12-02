@@ -363,6 +363,8 @@ func _spawn_barricade(player, point, angle, id):
 
 
 func _spawn_emplacement(player, kind: String, point: Vector3, angle: float, id: String):
+	if not id.begins_with("engineering-"):
+		id = _allocate_id(kind)
 	if kind == "barricade":
 		return _spawn_barricade(player, point, angle, id)
 	var entity = (

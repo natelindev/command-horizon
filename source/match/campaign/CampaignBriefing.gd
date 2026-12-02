@@ -1,21 +1,39 @@
 extends Control
 
-## Layered painted motion comic. Simulation and voice ownership remain with
-## CampaignStory; the same presentation can be inspected in the hub archive.
+## Layered tactical motion briefing with per-mission contour maps,
+## timeline directives (pan_to, draw_arrow, pulse_zone, artillery_ring),
+## commander portrait states (normal, tense, static_damaged), and live audio waveform.
 const Catalog = preload("res://source/match/campaign/CampaignCatalog.gd")
 const BattleTheme = preload("res://source/match/hud/BattleTheme.gd")
 const COMMANDERS = {"bastion": "aegis", "helix": "nyx", "frontier": "rook"}
-const THEATER_PREVIEWS = {
-	"bastion": "res://assets/ui/map-previews/DesertFrontierMap.res",
-	"helix": "res://assets/ui/map-previews/AlpineRelayMap.res",
-	"frontier": "res://assets/ui/map-previews/CopperBadlandsMap.res",
+const BRIEFINGS_PATH = "res://assets/audio/campaign/briefings.json"
+const MISSION_MAPS = {
+	"supply_line": "res://assets/ui/campaign/contours/supply_line.png",
+	"first_orders": "res://assets/ui/campaign/contours/first_orders.png",
+	"split_signal": "res://assets/ui/campaign/contours/split_signal.png",
+	"bastion_cinder_ford": "res://assets/ui/campaign/contours/bastion_cinder_ford.png",
+	"broken_foundry": "res://assets/ui/campaign/contours/broken_foundry.png",
+	"command_horizon": "res://assets/ui/campaign/contours/command_horizon.png",
+	"helix_quiet_streets": "res://assets/ui/campaign/contours/helix_quiet_streets.png",
+	"helix_the_gate": "res://assets/ui/campaign/contours/helix_the_gate.png",
+	"helix_cinder_ford": "res://assets/ui/campaign/contours/helix_cinder_ford.png",
+	"helix_pruning": "res://assets/ui/campaign/contours/helix_pruning.png",
+	"helix_severance": "res://assets/ui/campaign/contours/helix_severance.png",
+	"frontier_drainage": "res://assets/ui/campaign/contours/frontier_drainage.png",
+	"frontier_cinder_ford": "res://assets/ui/campaign/contours/frontier_cinder_ford.png",
+	"frontier_salvage": "res://assets/ui/campaign/contours/frontier_salvage.png",
+	"frontier_wren": "res://assets/ui/campaign/contours/frontier_wren.png",
+	"frontier_the_coalition": "res://assets/ui/campaign/contours/frontier_the_coalition.png",
 }
 const FACTION_SCHEMATIC = {
 	"bastion": Color("e7c989"),
 	"helix": Color("7fe0ec"),
 	"frontier": Color("e39f59"),
 }
+const VALID_VERBS = ["pan_to", "draw_arrow", "pulse_zone", "artillery_ring"]
+const PORTRAIT_STATES = ["normal", "tense", "static_damaged"]
 const DURATION = 48.0
+
 var mission_id = "supply_line"
 var elapsed = 0.0
 var duration = DURATION
@@ -28,15 +46,23 @@ var skip_button: Button
 var theater: Control
 var objectives: Label
 var progress: ProgressBar
+var waveform: Control
+var active_directives: Array = []
+var portrait_state: String = "normal"
+
 var _map_points = PackedVector2Array()
 var _faction = "bastion"
 var _objective_lines = []
 var _theater_preview: Texture2D = null
+var _normal_portrait: Texture2D = null
+var _briefings_data: Dictionary = {}
+var _pan_target: Vector2 = Vector2(0.5, 0.5)
 
 
 func _ready():
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	_load_briefings_data()
 	backdrop = _picture()
 	foreground = _picture()
 	var shade = ColorRect.new()
@@ -62,11 +88,21 @@ func _ready():
 	dialogue_panel.resized.connect(func(): _layout.call_deferred())
 	dialogue_panel.minimum_size_changed.connect(func(): _layout.call_deferred())
 	var column = VBoxContainer.new()
-	column.add_theme_constant_override("separation", 8)
+	column.add_theme_constant_override("separation", 6)
 	dialogue_panel.add_child(column)
+	var title_row = HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 10)
+	column.add_child(title_row)
 	title_label = Label.new()
-	title_label.add_theme_font_size_override("font_size", 20)
-	column.add_child(title_label)
+	title_label.add_theme_font_size_override("font_size", 18)
+	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title_row.add_child(title_label)
+	waveform = Control.new()
+	waveform.name = "AudioWaveform"
+	waveform.custom_minimum_size = Vector2(120, 20)
+	waveform.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	waveform.draw.connect(_draw_waveform)
+	title_row.add_child(waveform)
 	caption = load("res://source/match/hud/SubtitleCard.gd").new()
 	column.add_child(caption)
 	var actions = HBoxContainer.new()
@@ -85,6 +121,14 @@ func _ready():
 	configure(mission_id)
 
 
+func _load_briefings_data() -> void:
+	if not FileAccess.file_exists(BRIEFINGS_PATH):
+		return
+	var json := JSON.new()
+	if json.parse(FileAccess.get_file_as_string(BRIEFINGS_PATH)) == OK and json.data is Dictionary:
+		_briefings_data = json.data
+
+
 func _picture() -> TextureRect:
 	var picture = TextureRect.new()
 	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
@@ -98,18 +142,17 @@ func configure(id: String):
 	mission_id = id
 	if not is_node_ready():
 		return
-	var operation = Catalog.operations()[id]
-	_faction = operation.faction
+	var ops := Catalog.operations()
+	var operation: Dictionary = ops.get(id, ops.get("supply_line", {}))
+	_faction = str(operation.get("faction", "bastion"))
 	backdrop.texture = load("res://assets/ui/campaign/briefings/%s-environment.png" % _faction)
-	foreground.texture = load("res://assets/ui/campaign/briefings/%s.png" % COMMANDERS[_faction])
+	_normal_portrait = load("res://assets/ui/campaign/briefings/%s.png" % COMMANDERS.get(_faction, "aegis"))
+	foreground.texture = _normal_portrait
 	foreground.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	var preview_path = THEATER_PREVIEWS.get(_faction, "")
-	_theater_preview = null
-	if not preview_path.is_empty() and ResourceLoader.exists(preview_path):
-		var baked = load(preview_path)
-		if baked != null and "terrain" in baked and baked.terrain is Texture2D:
-			_theater_preview = baked.terrain
-	title_label.text = "%s · %s" % [operation.number, tr(operation.title)]
+	set_portrait_state("normal")
+	var contour_path: String = str(MISSION_MAPS.get(id, ""))
+	_theater_preview = load(contour_path) if (not contour_path.is_empty() and ResourceLoader.exists(contour_path)) else null
+	title_label.text = "%s · %s" % [str(operation.get("number", "01")), tr(str(operation.get("title", id)))]
 	var points = operation.get("objectives", [])
 	_map_points.clear()
 	for objective in points:
@@ -123,13 +166,58 @@ func configure(id: String):
 		)
 	if points.is_empty():
 		var summary = (
-			operation.summary_zh if Globals.options.language == "zh_CN" else operation.summary
+			operation.get("summary_zh", "") if Globals.options.language == "zh_CN" else operation.get("summary", "")
 		)
 		_objective_lines.append(
 			summary.split("。" if Globals.options.language == "zh_CN" else ".")[0]
 		)
+	var bdata: Dictionary = _briefings_data.get(id, {})
+	if bdata.has("duration") and float(bdata.duration) > 0.0:
+		duration = float(bdata.duration)
+	else:
+		duration = DURATION
 	seek(0.0)
 	_layout()
+
+
+func set_portrait_state(state: String) -> void:
+	if state not in PORTRAIT_STATES:
+		portrait_state = "normal"
+		if foreground != null:
+			foreground.texture = _normal_portrait
+			foreground.modulate = Color.WHITE
+		return
+	portrait_state = state
+	if foreground == null:
+		return
+	foreground.texture = _normal_portrait
+	match state:
+		"tense":
+			foreground.modulate = Color(1.0, 0.88, 0.82, 1.0)
+		"static_damaged":
+			foreground.modulate = Color(0.84, 0.92, 0.96, 0.92)
+		_:
+			foreground.modulate = Color.WHITE
+
+
+func apply_directives(directives: Array) -> void:
+	var filtered: Array = []
+	for d in directives:
+		if not (d is Dictionary):
+			continue
+		var verb := str(d.get("verb", ""))
+		if verb not in VALID_VERBS:
+			continue
+		filtered.append(d)
+		if verb == "pan_to":
+			_pan_target = Vector2(
+				clampf(float(d.get("x", 0.5)), 0.0, 1.0),
+				clampf(float(d.get("y", 0.5)), 0.0, 1.0)
+			)
+	active_directives = filtered
+	_layout()
+	if is_instance_valid(theater):
+		theater.queue_redraw()
 
 
 func seek(seconds: float):
@@ -138,8 +226,18 @@ func seek(seconds: float):
 		return
 	progress.max_value = duration
 	progress.value = elapsed
+	var segs: Array = _briefings_data.get(mission_id, {}).get("segments", [])
+	var acc := 0.0
+	var seg_directives: Array = []
+	for seg in segs:
+		var sd := maxf(0.1, float(seg.get("duration", 10.0)))
+		if elapsed <= acc + sd or seg == segs.back():
+			seg_directives = seg.get("directives", seg.get("commands", []))
+			break
+		acc += sd
+	apply_directives(seg_directives)
 	var index = mini(
-		_objective_lines.size() - 1, floori(elapsed / duration * _objective_lines.size())
+		_objective_lines.size() - 1, floori(elapsed / maxf(0.1, duration) * _objective_lines.size())
 	)
 	if index >= 0:
 		objectives.text = (
@@ -150,23 +248,25 @@ func seek(seconds: float):
 			+ tr("Secondary objective: return your hero with at least half hull intact.")
 		)
 	_layout()
-	theater.queue_redraw()
+	if is_instance_valid(theater):
+		theater.queue_redraw()
+	if is_instance_valid(waveform):
+		waveform.queue_redraw()
 
 
 func _layout():
 	if not is_instance_valid(backdrop):
 		return
 	var motion = Globals.options.menu_motion and not Globals.options.reduced_flashes
-	var pan = elapsed / duration if motion else .5
-	backdrop.position = Vector2(-size.x * .05 + pan * size.x * .035, -size.y * .035)
+	var pan = elapsed / maxf(0.1, duration) if motion else .5
+	var pan_dx := (_pan_target.x - 0.5) * size.x * 0.06
+	var pan_dy := (_pan_target.y - 0.5) * size.y * 0.04
+	backdrop.position = Vector2(-size.x * .05 + pan * size.x * .035 + pan_dx, -size.y * .035 + pan_dy)
 	backdrop.size = size * 1.1
 	foreground.position = Vector2(-size.x * .04 + pan * size.x * .02, size.y * .035)
 	foreground.size = Vector2(size.x * .46, size.y * .9)
 	var panel_width = minf(900, maxf(1, size.x - 48))
 	var panel_style = dialogue_panel.get_theme_stylebox("panel")
-	# Keep wrapped captions at their real container width when set_line resets
-	# their size. A temporary nameplate-width reflow otherwise expands the
-	# dialogue far beyond the viewport until a later narrative seek.
 	caption.custom_minimum_size.x = maxf(
 		1,
 		(
@@ -175,35 +275,46 @@ func _layout():
 			- panel_style.get_content_margin(SIDE_RIGHT)
 		)
 	)
-	# Lower the caption minimum before shrinking its parent; otherwise the
-	# old minimum clamps the panel to its previous, wider viewport size.
 	dialogue_panel.size.x = panel_width
 	dialogue_panel.size.y = dialogue_panel.get_combined_minimum_size().y
 	dialogue_panel.position = Vector2(
-		(size.x - dialogue_panel.size.x) / 2, size.y - dialogue_panel.size.y - 20
+		(size.x - dialogue_panel.size.x) / 2, size.y - dialogue_panel.size.y - 16
 	)
-	theater.position = Vector2(size.x * .44, size.y * .12)
-	theater.size = Vector2(size.x * .51, minf(size.y * .25, 200))
-	var objective_font_size = 14 if size.y < 600 else 17
+	theater.position = Vector2(size.x * .44, size.y * .10)
+	theater.size = Vector2(size.x * .51, minf(size.y * .25, 190))
+	var objective_font_size = 13 if size.y < 600 else 17
 	objectives.add_theme_font_size_override("font_size", objective_font_size)
 	if size.y < 600:
-		# At 150% interface scale a 720p viewport has 480 logical pixels. Give the
-		# objective text the full width above the dialogue, retaining a compact
-		# map above it rather than letting the two text blocks overlap.
 		objectives.size.x = maxf(1, size.x - 48)
-		objectives.size.y = objectives.get_combined_minimum_size().y
-		# Use the Label's actual height: its wrapping minimum can update after
-		# the width changes, and is not identical to a separate Font estimate.
-		objectives.position = Vector2(
-			24, maxf(12, dialogue_panel.position.y - objectives.size.y - 16)
-		)
-		theater.position.y = 12
-		theater.size.y = maxf(1, minf(size.y * .25, objectives.position.y - 20))
+		var avail_h: float = maxf(24.0, dialogue_panel.position.y - 24.0)
+		var obj_h: float = minf(objectives.get_combined_minimum_size().y, avail_h * 0.45)
+		objectives.size.y = obj_h
+		objectives.position = Vector2(24, maxf(12, dialogue_panel.position.y - obj_h - 12))
+		theater.position.y = 10
+		theater.size.y = maxf(1, minf(size.y * .24, objectives.position.y - 18))
 	else:
-		objectives.position = theater.position + Vector2(10, theater.size.y + 14)
+		objectives.position = theater.position + Vector2(10, theater.size.y + 12)
 		objectives.size = Vector2(
-			theater.size.x - 20, maxf(20, dialogue_panel.position.y - objectives.position.y - 16)
+			theater.size.x - 20, maxf(20, dialogue_panel.position.y - objectives.position.y - 14)
 		)
+
+
+func _draw_waveform() -> void:
+	if not is_instance_valid(waveform):
+		return
+	var accent: Color = FACTION_SCHEMATIC.get(_faction, Color("e7c989"))
+	var bars := 18
+	var w := waveform.size.x
+	var h := waveform.size.y
+	if w <= 4.0 or h <= 4.0:
+		return
+	var step := w / float(bars)
+	for i in bars:
+		var phase: float = float(elapsed) * 5.0 + float(i) * 0.55
+		var amp: float = 0.25 + 0.75 * absf(sin(phase))
+		var bh: float = maxf(2.0, (h - 2.0) * amp)
+		var rect := Rect2(i * step + 1.0, (h - bh) * 0.5, maxf(2.0, step - 2.0), bh)
+		waveform.draw_rect(rect, Color(accent.r, accent.g, accent.b, 0.85), true)
 
 
 func _draw_theater():
@@ -216,108 +327,50 @@ func _draw_theater():
 	var map_rect = Rect2(inset, span)
 	var accent = FACTION_SCHEMATIC.get(_faction, Color("e7c989"))
 	var grid_tint = accent.lerp(Color("6fa3ad"), 0.55)
-	# Subtle tactical map underlay with a dark scan wash so routes read sharply.
 	if _theater_preview != null:
-		theater.draw_texture_rect(_theater_preview, map_rect, false, Color(0.65, 0.74, 0.80, 0.34))
-	theater.draw_rect(map_rect, Color(0.03, 0.06, 0.08, 0.32), true)
+		theater.draw_texture_rect(_theater_preview, map_rect, false, Color(0.85, 0.90, 0.94, 0.65))
+	theater.draw_rect(map_rect, Color(0.03, 0.06, 0.08, 0.24), true)
 	theater.draw_rect(map_rect, Color(grid_tint.r, grid_tint.g, grid_tint.b, 0.28), false, 1.0)
 	for index in 7:
 		var x = inset.x + span.x * index / 6.0
-		var alpha = 0.22 if index % 2 == 0 else 0.10
 		theater.draw_line(
 			Vector2(x, inset.y),
 			Vector2(x, inset.y + span.y),
-			Color(grid_tint.r, grid_tint.g, grid_tint.b, alpha)
+			Color(grid_tint.r, grid_tint.g, grid_tint.b, 0.16)
 		)
 	for index in 5:
 		var y = inset.y + span.y * index / 4.0
-		var alpha = 0.22 if index % 2 == 0 else 0.10
 		theater.draw_line(
 			Vector2(inset.x, y),
 			Vector2(inset.x + span.x, y),
-			Color(grid_tint.r, grid_tint.g, grid_tint.b, alpha)
+			Color(grid_tint.r, grid_tint.g, grid_tint.b, 0.16)
 		)
-	# Corner tactical reticles
-	var arm = minf(12.0, minf(span.x, span.y) * 0.22)
-	var bracket = Color(accent.r, accent.g, accent.b, 0.72)
-	for corner in [
-		[map_rect.position, Vector2(1, 0), Vector2(0, 1)],
-		[Vector2(map_rect.end.x, map_rect.position.y), Vector2(-1, 0), Vector2(0, 1)],
-		[Vector2(map_rect.position.x, map_rect.end.y), Vector2(1, 0), Vector2(0, -1)],
-		[map_rect.end, Vector2(-1, 0), Vector2(0, -1)],
-	]:
-		theater.draw_line(corner[0], corner[0] + corner[1] * arm, bracket, 1.5)
-		theater.draw_line(corner[0], corner[0] + corner[2] * arm, bracket, 1.5)
-	var font = BattleTheme.numeral_font()
-	var amount = clampf(elapsed / (duration * .6), 0, 1) if Globals.options.menu_motion else 1.0
+	# Draw active timeline directives
 	var motion = Globals.options.menu_motion and not Globals.options.reduced_flashes
-	var pulse = 0.5 + 0.5 * sin(elapsed * 3.4) if motion else 0.65
-	# Draw faint planned legs first so the entire operation corridor is legible immediately.
-	for index in range(1, _map_points.size()):
-		var prev_plan = inset + _map_points[index - 1] * span
-		var next_plan = inset + _map_points[index] * span
-		theater.draw_dashed_line(
-			prev_plan, next_plan, Color(accent.r, accent.g, accent.b, 0.24), 1.5, 6.0
-		)
-	# Group overlapping waypoint coordinates so stacked labels never collide.
-	var label_groups = []
+	var pulse = 0.5 + 0.5 * sin(elapsed * 4.0) if motion else 0.7
+	for d in active_directives:
+		var verb := str(d.get("verb", ""))
+		if verb == "draw_arrow":
+			var f_arr: Array = d.get("from", [0.2, 0.5])
+			var t_arr: Array = d.get("to", [0.8, 0.5])
+			if f_arr.size() >= 2 and t_arr.size() >= 2:
+				var p0: Vector2 = inset + Vector2(float(f_arr[0]), float(f_arr[1])) * span
+				var p1: Vector2 = inset + Vector2(float(t_arr[0]), float(t_arr[1])) * span
+				theater.draw_line(p0, p1, accent, 2.5, true)
+				var dir: Vector2 = (p0 - p1).normalized()
+				theater.draw_line(p1, p1 + dir.rotated(0.5) * 10.0, accent, 2.5, true)
+				theater.draw_line(p1, p1 + dir.rotated(-0.5) * 10.0, accent, 2.5, true)
+		elif verb == "pulse_zone":
+			var pc: Vector2 = inset + Vector2(float(d.get("x", 0.5)), float(d.get("y", 0.5))) * span
+			var r: float = maxf(8.0, float(d.get("radius", 0.12)) * minf(span.x, span.y)) * (0.85 + 0.25 * float(pulse))
+			theater.draw_arc(pc, r, 0.0, TAU, 28, accent, 2.0, true)
+		elif verb == "artillery_ring":
+			var ac: Vector2 = inset + Vector2(float(d.get("x", 0.5)), float(d.get("y", 0.5))) * span
+			var ar: float = maxf(10.0, float(d.get("radius", 0.14)) * minf(span.x, span.y))
+			theater.draw_arc(ac, ar, 0.0, TAU, 28, Color("ee6b5e"), 2.2, true)
+			theater.draw_line(ac - Vector2(6, 0), ac + Vector2(6, 0), Color("ee6b5e"), 1.5)
+			theater.draw_line(ac - Vector2(0, 6), ac + Vector2(0, 6), Color("ee6b5e"), 1.5)
 	for index in _map_points.size():
 		var point = inset + _map_points[index] * span
-		if index > 0:
-			var previous = inset + _map_points[index - 1] * span
-			var segment = clampf(amount * (_map_points.size() - 1) - index + 1, 0, 1)
-			if segment > 0.0:
-				var end = previous.lerp(point, segment)
-				theater.draw_line(
-					previous, end, Color(accent.r, accent.g, accent.b, 0.24), 7.0, true
-				)
-				theater.draw_line(previous, end, accent, 2.5, true)
-				if segment > .98 and previous.distance_to(point) > 16.0:
-					var direction = (previous - end).normalized()
-					theater.draw_line(end, end + direction.rotated(.52) * 12, accent, 2.5, true)
-					theater.draw_line(end, end + direction.rotated(-.52) * 12, accent, 2.5, true)
-		var ring_radius = 10.0 + (pulse * 4.0 if index == _map_points.size() - 1 else 0.0)
-		theater.draw_arc(
-			point, ring_radius, 0.0, TAU, 24, Color(accent.r, accent.g, accent.b, 0.42), 1.2, true
-		)
-		theater.draw_circle(point, 5.5, Color(0.05, 0.08, 0.10, 0.92))
-		theater.draw_circle(point, 3.8, accent)
-		var merged = false
-		for group in label_groups:
-			if group.point.distance_to(point) < 16.0:
-				group.indices.append(index + 1)
-				merged = true
-				break
-		if not merged:
-			label_groups.append({"point": point, "indices": [index + 1]})
-	if font != null and span.y >= 60.0:
-		for group in label_groups:
-			var first_idx = group.indices[0]
-			var last_idx = group.indices[group.indices.size() - 1]
-			var tag = (
-				"%02d" % first_idx
-				if group.indices.size() == 1
-				else "%02d-%02d" % [first_idx, last_idx]
-			)
-			var tag_pos = group.point + Vector2(8.0, -6.0)
-			var tag_w = 18.0 if group.indices.size() == 1 else 36.0
-			if tag_pos.x > map_rect.end.x - tag_w:
-				tag_pos.x = group.point.x - tag_w - 6.0
-			if tag_pos.y < map_rect.position.y + 12.0:
-				tag_pos.y = group.point.y + 14.0
-			theater.draw_string(
-				font, tag_pos, tag, HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color("f2ece0")
-			)
-	# Subtle radar sweep line across the tactical display
-	if motion:
-		var sweep_x = inset.x + fposmod(elapsed * 26.0, span.x)
-		theater.draw_line(
-			Vector2(sweep_x, inset.y),
-			Vector2(sweep_x, inset.y + span.y),
-			Color(accent.r, accent.g, accent.b, 0.16),
-			2.0
-		)
-		for index in 18:
-			var x = inset.x + fposmod(index * 71.3 + elapsed * (5 + index % 3), span.x)
-			var y = inset.y + fposmod(index * 29.9 - elapsed * 2, span.y)
-			theater.draw_circle(Vector2(x, y), 1 + index % 2, Color(.9, .8, .6, .14))
+		theater.draw_circle(point, 4.5, Color(0.05, 0.08, 0.10, 0.9))
+		theater.draw_circle(point, 3.0, accent)

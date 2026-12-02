@@ -53,7 +53,7 @@ func _construct_or_move_closer():
 	_unit.action_updated.emit()
 
 
-func _process(_delta):
+func _physics_process(_delta):
 	_release_if_autonomous()
 
 

@@ -109,16 +109,21 @@ func _try_setting_rally_points(target_point: Vector3):
 				unit.is_in_group("controlled_units") and unit.get_node_or_null("RallyPoint") != null
 			)
 	)
+	var gate = load("res://source/match/network/NetworkGate.gd")
 	for structure in controlled_structures:
-		var gate = load("res://source/match/network/NetworkGate.gd")
-		if gate.intercept(
-			structure,
-			{
-				"kind": "rally",
-				"unit": gate.id_for(structure),
-				"point": gate.Protocol.quantize(target_point)
-			}
-		):
+		var session = gate.session_for(structure)
+		var recorder = gate.recorder_for(structure) if session == null else null
+		if session != null or (recorder != null and (recorder._started or recorder._finished)):
+			var unit_id = gate.id_for(structure)
+			if not unit_id.is_empty() and target_point.is_finite():
+				gate.intercept(
+					structure,
+					{
+						"kind": "rally",
+						"unit": unit_id,
+						"point": gate.Protocol.quantize(target_point)
+					}
+				)
 			continue
 		var rally_point = structure.get_node_or_null("RallyPoint")
 		if rally_point != null:
@@ -229,16 +234,26 @@ func _try_setting_rally_point_to_unit(unit, target_unit):
 	if rally_point == null:
 		return false
 	var gate = load("res://source/match/network/NetworkGate.gd")
-	if gate.intercept(
-		unit,
-		{
-			"kind": "rally",
-			"unit": gate.id_for(unit),
-			"point": gate.Protocol.quantize(target_unit.global_position),
-			"target": gate.id_for(target_unit)
-		}
-	):
-		return true
+	var session = gate.session_for(unit)
+	var recorder = gate.recorder_for(unit) if session == null else null
+	if session != null or (recorder != null and (recorder._started or recorder._finished)):
+		var unit_id = gate.id_for(unit)
+		var target_id = gate.id_for(target_unit)
+		if (
+			unit_id.is_empty()
+			or target_id.is_empty()
+			or not target_unit.global_position.is_finite()
+		):
+			return false
+		return gate.intercept(
+			unit,
+			{
+				"kind": "rally",
+				"unit": unit_id,
+				"point": gate.Protocol.quantize(target_unit.global_position),
+				"target": target_id
+			}
+		)
 	rally_point.target_unit = target_unit
 	MatchSignals.unit_order_issued.emit(unit, "move")
 	MatchSignals.order_feedback.emit(unit, "rally", target_unit.global_position, true, false, "")
@@ -288,12 +303,20 @@ func _on_unit_spawned(unit):
 
 
 func _on_navigate_unit_to_rally_point(unit, rally_point):
-	var network = load("res://source/match/network/NetworkGate.gd").session_for(unit)
+	var gate = load("res://source/match/network/NetworkGate.gd")
+	var network = gate.session_for(unit)
 	if network != null and network.authority:
 		var previous = network.applying
 		network.applying = true
 		_apply_rally(unit, rally_point)
 		network.applying = previous
+		return
+	var recorder = gate.recorder_for(unit)
+	if recorder != null:
+		var previous = recorder.applying
+		recorder.applying = true
+		_apply_rally(unit, rally_point)
+		recorder.applying = previous
 		return
 	_apply_rally(unit, rally_point)
 

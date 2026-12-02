@@ -28,7 +28,7 @@ func _run():
 		["N ↑", "北 ↑"],
 		[
 			"Build Flux generator (15 M / 0 E). Low power slows production and service buildings.",
-			"建造 通量发电机（15 材料 / 0 电子元件）。 供电不足会降低生产与维修速度。"
+			"建造 通量发电机（15 原矿 / 0 精炼核心）。 供电不足会降低生产与维修速度。"
 		],
 		["Stop", "停止"],
 		["Patrol [P]", "巡逻 [P]"],
@@ -43,7 +43,7 @@ func _run():
 				"Cancel construction · 80 M / 20 E back. Refunds unused construction "
 				+ "costs, rounded down to whole resources."
 			),
-			"取消建造 · 返还 80 材料 / 20 电子元件。 返还尚未投入施工的费用，资源数量向下取整。"
+			"取消建造 · 返还 80 原矿 / 20 精炼核心。 返还尚未投入施工的费用，资源数量向下取整。"
 		],
 		["Tech path: Field workshop.", "科技路线：野战维修站。"],
 		["Helix Control", "螺旋控制中心"],
@@ -51,13 +51,13 @@ func _run():
 		["Needle skimmer linked.", "针刺悬浮战车已连接。"],
 		["Bastion vs Helix", "堡垒 对阵 螺旋"],
 		["Manual slot 3", "手动存档 3"],
-		["Cargo: 4 M / 2 E", "货物：4 材料 / 2 电子元件"],
+		["Cargo: 4 M / 2 E", "货物：4 原矿 / 2 精炼核心"],
 		["01    SKIRMISH     →", "01    遭遇战     →"],
 		["Headquarters", "总部"],
-		["Cancel construction · 45 M / 12 E back", "取消建造 · 返还 45 材料 / 12 电子元件"],
+		["Cancel construction · 45 M / 12 E back", "取消建造 · 返还 45 原矿 / 12 精炼核心"],
 		["80 / 320 HP", "80 / 320 生命值"],
-		["4 engineers", "4 名工程师"],
-		["1 engineer", "1 名工程师"],
+		["4 engineers", "4 辆采集车"],
+		["1 engineer", "1 辆采集车"],
 		["POWER   29 used / 65 supply", "电力   使用 29 / 供给 65"],
 		["Pause [Space]", "暂停 [Space]"],
 		["Bastion Directorate  vs  Helix Systems", "堡垒统辖局  对阵  螺旋系统"]
@@ -65,7 +65,7 @@ func _run():
 		var actual = str(TranslationServer.translate(pair[0]))
 		_check(actual == pair[1], "Translation mismatch: %s => %s" % [pair[0], actual])
 	var font = load("res://assets/fonts/NotoSansSC.ttf")
-	for character in "简体中文堡垒螺旋边境设置":
+	for character in "简体中文堡垒螺旋边疆设置":
 		_check(font.has_char(character.unicode_at(0)), "Bundled font missing " + character)
 	var menu = load("res://source/main-menu/Main.tscn").instantiate()
 	root.add_child(menu)

@@ -24,6 +24,8 @@ const HEAVY_VISUALS = ["slug", "rocket", "missile", "bomb"]
 const VISIBILITY_TICKS = 6
 const TRAIL_SPACING = 0.4
 
+static var _scene_muzzle_offsets := {}
+
 var rounds_fired: int = 0
 var renderer = null
 var _rounds: Array[Round] = []
@@ -59,6 +61,8 @@ class Round:
 
 
 func _ready():
+	if _match != null and "settings" in _match and _match.settings != null:
+		_random.seed = maxi(1, abs(_match.settings.match_seed))
 	if DisplayServer.get_name() != "headless":
 		renderer = load("res://source/match/effects/ProjectileRenderer.gd").new()
 		renderer.name = "ProjectileRenderer"
@@ -166,8 +170,51 @@ func launch(
 static func muzzle_of(unit, point):
 	if unit.has_meta("garrison_host"):
 		return unit.get_meta("garrison_host").firing_origin(point)
+	var offset := _static_muzzle_offset(unit)
+	if (
+		point is Vector3
+		and point.is_finite()
+		and unit.find_child("*TurretPivot", true, false) != null
+	):
+		var flat := Vector3(point.x - unit.global_position.x, 0.0, point.z - unit.global_position.z)
+		if flat.length_squared() > 0.0001:
+			return unit.global_position + Basis.looking_at(flat, Vector3.UP) * offset
+	return unit.global_transform * offset
+
+
+static func _static_muzzle_offset(unit) -> Vector3:
+	var path: String = unit.scene_file_path if unit is Node else ""
+	if not path.is_empty():
+		if _scene_muzzle_offsets.has(path):
+			return _scene_muzzle_offsets[path]
+		var found = _find_scene_muzzle_offset(path)
+		if found is Vector3:
+			_scene_muzzle_offsets[path] = found
+			return found
 	var marker = unit.get_node_or_null("ProjectileOrigin")
-	return marker.global_position if marker != null else unit.global_position + Vector3.UP
+	if marker != null and unit.get_node_or_null("BastionVisuals") == null:
+		return marker.position
+	if "radius" in unit and unit.radius != null:
+		return Vector3(0.0, SIGHT_HEIGHT, -float(unit.radius))
+	return Vector3.UP
+
+
+static func _find_scene_muzzle_offset(path: String):
+	var scene = ResourceLoader.load(path)
+	if not scene is PackedScene:
+		return null
+	var state: SceneState = scene.get_state()
+	for idx in state.get_node_count():
+		if str(state.get_node_path(idx, false)) == "./ProjectileOrigin":
+			for prop in state.get_node_property_count(idx):
+				if state.get_node_property_name(idx, prop) == &"position":
+					return state.get_node_property_value(idx, prop)
+			return Vector3.ZERO
+	if state.get_node_count() > 0:
+		var base = state.get_node_instance(0)
+		if base is PackedScene and not base.resource_path.is_empty():
+			return _find_scene_muzzle_offset(base.resource_path)
+	return null
 
 
 func center_of(unit):
@@ -825,7 +872,15 @@ func _fire_prism(unit, target, weapon):
 			func(a, b):
 				var da = a.global_position.distance_squared_to(previous.global_position)
 				var db = b.global_position.distance_squared_to(previous.global_position)
-				return da < db if not is_equal_approx(da, db) else a.get_index() < b.get_index()
+				if not is_equal_approx(da, db):
+					return da < db
+				var sa: int = (
+					int(a.get_meta("visual_seed")) if a.has_meta("visual_seed") else a.get_index()
+				)
+				var sb: int = (
+					int(b.get_meta("visual_seed")) if b.has_meta("visual_seed") else b.get_index()
+				)
+				return sa < sb if sa != sb else a.get_index() < b.get_index()
 		)
 		current = null
 		for candidate in candidates:

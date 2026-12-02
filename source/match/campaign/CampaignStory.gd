@@ -95,7 +95,6 @@ func start_briefing(force_cinematic = false, cue_override = ""):
 		return false
 	_started = true
 	var id = _game.settings.mission_id + ".intro"
-	_mark_seen(id)
 	var authored = _game.settings.mission_id + ".briefing"
 	if force_cinematic or DisplayServer.get_name() != "headless":
 		if Narration.lines().has(authored):
@@ -192,6 +191,8 @@ func _observe():
 			_clear()
 			cue(id)
 		return
+	if _active_cue != _game.settings.mission_id + ".intro":
+		cue(_game.settings.mission_id + ".intro")
 	for id in _milestones():
 		cue(id)
 	if _game.campaign_hero != null and _game.campaign_hero.alive():
@@ -215,36 +216,42 @@ func _milestones():
 	var mission = _game.settings.mission_id
 	match mission:
 		"supply_line":
-			if _game.convoy.any(func(entry): return entry.leg > 0):
+			if "convoy" in _game and _game.convoy.any(func(entry): return entry.leg > 0):
 				result.append("supply_line.checkpoint")
 		"first_orders":
-			if _game.phase >= 1:
+			if "phase" in _game and _game.phase >= 1:
 				result.append("first_orders.lab")
-			if _game.defence_started:
+			if "defence_started" in _game and _game.defence_started:
 				result.append("first_orders.relay")
 		"split_signal":
 			var human = _game._get_human_player()
-			if _game.map.relays.filter(func(relay): return relay.captured_by == human).size() >= 2:
+			if "relays" in _game.map and _game.map.relays.filter(func(relay): return relay.captured_by == human).size() >= 2:
 				result.append("split_signal.network")
 		"broken_foundry":
-			var disabled = _game.nodes.filter(func(entry): return entry.disabled).size()
-			if disabled > 0:
-				result.append("broken_foundry.node")
-			if disabled == 2:
-				result.append("broken_foundry.control")
+			if "nodes" in _game:
+				var disabled = _game.nodes.filter(func(entry): return entry.disabled).size()
+				if disabled > 0:
+					result.append("broken_foundry.node")
+				if disabled == 2:
+					result.append("broken_foundry.control")
 		"command_horizon":
-			if _game.deployed:
+			if "deployed" in _game and _game.deployed:
 				result.append("command_horizon.deployment")
-			if _game.command_destroyed:
+			if "command_destroyed" in _game and _game.command_destroyed:
 				result.append("command_horizon.command")
+	var st_val: int = (
+		int(_game.campaign_scenario.stage)
+		if "campaign_scenario" in _game and _game.campaign_scenario != null
+		else (int(_game.stage) if "stage" in _game else 0)
+	)
 	if Catalog.is_story(mission):
-		if _game.stage > 0:
+		if st_val > 0:
 			result.append(mission + ".milestone")
-		if _game.stage > 1:
+		if st_val > 1:
 			result.append(mission + ".stage_2")
-	elif mission == "supply_line" and _game.convoy.any(func(entry): return entry.leg >= 2):
+	elif mission == "supply_line" and "convoy" in _game and _game.convoy.any(func(entry): return entry.leg >= 2):
 		result.append(mission + ".stage_2")
-	elif mission == "split_signal" and _game.network_badge:
+	elif mission == "split_signal" and "network_badge" in _game and _game.network_badge:
 		result.append(mission + ".stage_2")
 	return result
 
@@ -429,20 +436,28 @@ func _animate_camera():
 
 
 func _objective_point():
-	if Catalog.is_story(_game.settings.mission_id):
+	if _game.has_method("current_objective"):
 		var point = _game.current_objective().point
 		return Vector3(point[0], 0, point[1])
 	match _game.settings.mission_id:
 		"supply_line":
-			return _game.map.POINTS[0]
+			if "POINTS" in _game.map:
+				return _game.map.POINTS[0]
 		"first_orders":
-			return _game.relay.global_position
+			if "relay" in _game and _game.relay != null:
+				return _game.relay.global_position
 		"split_signal":
-			return _game.map.relays[1].global_position
+			if "relays" in _game.map and _game.map.relays.size() > 1:
+				return _game.map.relays[1].global_position
 		"broken_foundry":
-			return _game.map.NODES[0]
+			if "NODES" in _game.map:
+				return _game.map.NODES[0]
 		"command_horizon":
-			return _game.map.DEPLOYMENT
+			if "DEPLOYMENT" in _game.map:
+				return _game.map.DEPLOYMENT
+	if _game.map != null and "size" in _game.map:
+		var sz: Vector2 = _game.map.size
+		return Vector3(sz.x * 0.5, 0.0, sz.y * 0.5)
 	return Vector3.ZERO
 
 

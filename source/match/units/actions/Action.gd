@@ -18,5 +18,5 @@ func _enter_tree():
 func _fixed_action_clock(child):
 	if child is Timer:
 		var game = find_parent("Match")
-		if game != null and game.has_meta("network_session"):
+		if game != null and (game.has_meta("network_session") or game.has_meta("replay_recorder")):
 			child.process_callback = Timer.TIMER_PROCESS_PHYSICS

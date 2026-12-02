@@ -1,10 +1,12 @@
 # gdlint: disable=duplicated-load,max-returns
 # Runtime loading avoids autoload-dependent preload cycles.
-extends "res://source/match/hud/BastionDemoHUD.gd"
+extends "res://source/match/hud/TacticalPauseBar.gd"
 
 const CampaignCatalog = preload("res://source/match/campaign/CampaignCatalog.gd")
 const CampaignObjectives = preload("res://source/match/campaign/CampaignObjectives.gd")
 const Factions = preload("res://source/match/FactionCatalog.gd")
+const BattleTheme = preload("res://source/match/hud/BattleTheme.gd")
+const Bindings = preload("res://source/input/KeyBindings.gd")
 const HudLayout = preload("res://source/match/hud/HudLayout.gd")
 const HudKey = preload("res://source/match/hud/HudKey.gd")
 const Difficulty = preload("res://source/match/players/skirmish-ai/SkirmishDifficulty.gd")
@@ -18,6 +20,8 @@ var research_status
 var commander_roster
 var ability_tray = null
 var event_edge_indicators = null
+var idle_worker_badge = null
+var control_groups_dock = null
 ## Top-right console plate: mission clock, system keys and the alerts beacon slot.
 var system_plate: PanelContainer
 var alert_slot: Control
@@ -164,6 +168,12 @@ func _ready():
 	event_edge_indicators.name = "EventEdgeIndicators"
 	event_edge_indicators.hud = self
 	add_child(event_edge_indicators)
+	idle_worker_badge = load("res://source/match/hud/IdleWorkerBadge.gd").new()
+	idle_worker_badge.hud = self
+	add_child(idle_worker_badge)
+	control_groups_dock = load("res://source/match/hud/ControlGroupsDock.gd").new()
+	control_groups_dock.hud = self
+	add_child(control_groups_dock)
 
 
 func _style(panel):
@@ -362,6 +372,59 @@ func _process(_delta):
 		_last_plate_viewport = vp_size
 		_last_plate_width = system_plate.size.x
 		system_plate.position = Vector2(vp_size.x - system_plate.size.x, 0)
+	_layout_qol_dock()
+
+
+func _layout_qol_dock():
+	var parent = get_parent()
+	if not is_instance_valid(parent):
+		return
+	var minimap: Control = parent.get_node_or_null("HUD/MarginContainer/Minimap")
+	var unit_menus: Control = parent.get_node_or_null(
+		"HUD/MarginContainer3/VBoxContainer/UnitMenus"
+	)
+	var prod_queue: Control = parent.get_node_or_null(
+		"HUD/MarginContainer3/VBoxContainer/ProductionQueue"
+	)
+	var vp := get_viewport().get_visible_rect().size
+	var bottom_y := (
+		unit_menus.get_global_rect().position.y - 6.0
+		if is_instance_valid(unit_menus) and unit_menus.is_visible_in_tree()
+		else vp.y - 8.0
+	)
+	var left := (
+		minimap.get_global_rect().end.x + 8.0
+		if is_instance_valid(minimap) and minimap.is_visible_in_tree()
+		else 12.0
+	)
+	if is_instance_valid(_resources) and _resources.is_visible_in_tree():
+		var res_rect := _resources.get_global_rect()
+		if res_rect.end.y + HudLayout.GAP > bottom_y - 38.0:
+			left = maxf(left, res_rect.end.x + HudLayout.GAP)
+	var right := vp.x - 12.0
+	if is_instance_valid(prod_queue) and prod_queue.is_visible_in_tree():
+		var pq_rect := prod_queue.get_global_rect()
+		if pq_rect.position.y < bottom_y and pq_rect.end.y + 6.0 > bottom_y - 36.0:
+			right = minf(right, pq_rect.position.x - 8.0)
+	if is_instance_valid(idle_worker_badge) and idle_worker_badge.visible:
+		var b_size: Vector2 = idle_worker_badge.get_combined_minimum_size()
+		idle_worker_badge.size = b_size
+		idle_worker_badge.position = Vector2(left, bottom_y - b_size.y)
+		left = idle_worker_badge.position.x + b_size.x + 8.0
+	if is_instance_valid(control_groups_dock) and control_groups_dock.visible:
+		var d_size: Vector2 = control_groups_dock.get_combined_minimum_size()
+		control_groups_dock.size = d_size
+		if right - left >= d_size.x:
+			var x: float = left + (right - left - d_size.x) * 0.5
+			control_groups_dock.position = Vector2(x, bottom_y - d_size.y)
+		else:
+			var fallback_y := (
+				prod_queue.get_global_rect().position.y - 6.0
+				if is_instance_valid(prod_queue) and prod_queue.is_visible_in_tree()
+				else bottom_y
+			)
+			var x: float = clampf(left, 12.0, maxf(12.0, vp.x - 12.0 - d_size.x))
+			control_groups_dock.position = Vector2(x, fallback_y - d_size.y)
 
 
 func _input(event):
@@ -463,7 +526,7 @@ func cancel_map_assignment():
 
 ## Replaces the selection and centres the camera, as HUD shortcuts do. Pending map
 ## assignments, direct orders and structure placement end; unit orders are kept.
-func select_units(units, focus = null):
+func select_units(units, focus = null, move_camera: bool = true):
 	if _overlay != null or get_parent().finished:
 		return false
 	if units.is_empty():
@@ -479,9 +542,10 @@ func select_units(units, focus = null):
 	MatchSignals.deselect_all_units.emit()
 	for unit in units:
 		unit.get_node("Selection").select()
-	get_parent().get_node("IsometricCamera3D").set_position_safely(
-		focus if focus is Vector3 and focus.is_finite() else units[0].global_position_yless
-	)
+	if move_camera:
+		get_parent().get_node("IsometricCamera3D").set_position_safely(
+			focus if focus is Vector3 and focus.is_finite() else units[0].global_position_yless
+		)
 	return true
 
 
@@ -492,6 +556,8 @@ func pause_after_load():
 
 
 func _toggle_pause():
+	if get_parent() != null and "coop_mode" in get_parent() and bool(get_parent().get("coop_mode")):
+		return
 	if load("res://source/match/network/NetworkGate.gd").intercept(
 		get_parent(), {"kind": "pause", "value": not get_tree().paused}
 	):

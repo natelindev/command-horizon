@@ -105,6 +105,11 @@ func firing_origin(point: Vector3) -> Vector3:
 	return garrison_mount.firing_origin(point)
 
 
+func evacuate_breached(_survivors = null):
+	if garrison_mount != null:
+		garrison_mount._evacuate(true)
+
+
 func breach(presentation = true):
 	if garrison_mount != null:
 		garrison_mount._evacuate(true)

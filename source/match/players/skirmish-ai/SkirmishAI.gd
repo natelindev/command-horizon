@@ -53,7 +53,26 @@ var _cached_profile = {}
 @onready var _match = find_parent("Match")
 
 
+func _fixed_ai_tick() -> bool:
+	return (
+		_match != null
+		and (_match.has_meta("network_session") or _match.has_meta("replay_recorder"))
+	)
+
+
 func _process(delta):
+	if _fixed_ai_tick():
+		return
+	_step_ai(delta)
+
+
+func _physics_process(delta):
+	super(delta)
+	if _fixed_ai_tick() and is_processing():
+		_step_ai(delta)
+
+
+func _step_ai(delta):
 	_elapsed += delta
 	if _match == null or not _match.is_node_ready() or _elapsed < profile().decision_interval:
 		return

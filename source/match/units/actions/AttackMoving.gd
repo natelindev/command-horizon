@@ -24,7 +24,7 @@ func _ready():
 	_movement.move(PointMovement.travel_target(_unit, destination))
 
 
-func _process(delta):
+func _physics_process(delta):
 	if PointMovement.advance_nearby_funnel(_unit, destination) and not is_instance_valid(_shot):
 		_movement.move(PointMovement.travel_target(_unit, destination))
 	if is_instance_valid(_shot) and not _shot.is_queued_for_deletion():
@@ -32,13 +32,11 @@ func _process(delta):
 		# deciding that a settled ally occupies its final reachable point.
 		_arrival_elapsed = 0.0
 		_arrival_progress = null
-		return
-	if PointMovement.occupied_arrival(self, _movement, _unit, delta):
+	elif PointMovement.occupied_arrival(self, _movement, _unit, delta):
 		_movement.stop()
 		_on_movement_finished()
-
-
-func _physics_process(delta):
+		if is_queued_for_deletion():
+			return
 	_elapsed += delta
 	# Check promptly at the range boundary: fast units otherwise travel another
 	# metre toward the target before braking, compressing the firing line.

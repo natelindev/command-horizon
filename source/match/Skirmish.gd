@@ -11,6 +11,11 @@ var units_produced = 0
 var battle_record
 var campaign_story = null
 var campaign_hero = null
+var campaign_scenario = null
+var progress_path: String = ""
+var hub_state_path: String = ""
+var relay_scores: Dictionary = {0: 500, 1: 500}
+var _relay_drain_accum: float = 0.0
 var _old_god_mode = false
 var _defeat_timers = {}
 
@@ -47,6 +52,9 @@ func _ready():
 		campaign_hero = load("res://source/match/campaign/CampaignHero.gd").new()
 		campaign_hero.name = "CampaignHero"
 		add_child(campaign_hero)
+		campaign_scenario = load("res://source/match/campaign/CampaignScenario.gd").new()
+		campaign_scenario.name = "CampaignScenario"
+		add_child(campaign_scenario)
 	_attach_campaign_story.call_deferred()
 
 
@@ -63,8 +71,9 @@ func _attach_campaign_story():
 
 
 func _spawn_player_units(player, spawn_transform):
-	player.resource_a = 140 if settings.advanced_start else 80
-	player.resource_b = 60 if settings.advanced_start else 12
+	var hcap: float = clampf(float(player.handicap), 0.75, 1.5) if "handicap" in player else 1.0
+	player.resource_a = roundi((140 if settings.advanced_start else 80) * hcap)
+	player.resource_b = roundi((60 if settings.advanced_start else 12) * hcap)
 	player.resource_a *= settings.starting_resources_multiplier
 	player.resource_b *= settings.starting_resources_multiplier
 	var roster = [
@@ -106,7 +115,44 @@ func _physics_process(delta):
 		campaign_hero.step(delta)
 		if finished:
 			return
+	if "victory_mode" in settings and settings.victory_mode == "relay_domination":
+		_tick_relay_domination(delta)
+		if finished:
+			return
 	_check_outcome(delta)
+
+
+func _tick_relay_domination(delta: float):
+	if map == null or not "relays" in map or map.relays.is_empty():
+		return
+	var team_counts := {0: 0, 1: 0}
+	var players_list := get_cached_group("players")
+	for relay in map.relays:
+		if not is_instance_valid(relay) or relay.captured_by == null:
+			continue
+		var owner_p = relay.captured_by
+		var t_idx: int = owner_p.team if ("team" in owner_p and owner_p.team >= 0) else players_list.find(owner_p)
+		if t_idx >= 0:
+			team_counts[t_idx] = int(team_counts.get(t_idx, 0)) + 1
+	var c0: int = int(team_counts.get(0, 0))
+	var c1: int = int(team_counts.get(1, 0))
+	if c0 == c1:
+		return
+	_relay_drain_accum += delta
+	while _relay_drain_accum >= 1.0:
+		_relay_drain_accum -= 1.0
+		var loser := 1 if c0 > c1 else 0
+		relay_scores[loser] = maxi(0, int(relay_scores.get(loser, 500)) - 1)
+		if int(relay_scores[loser]) <= 0:
+			finished = true
+			var human = _get_human_player()
+			var human_team := 0
+			if human != null:
+				human_team = human.team if human.team >= 0 else players_list.find(human)
+			result = "Victory" if loser != human_team else "Defeat"
+			if hud != null and hud.has_method("show_result"):
+				hud.show_result(result)
+			return
 
 
 func _create_hud():
@@ -158,6 +204,15 @@ func _check_outcome(delta):
 				hud.show_result(result)
 
 
+func _finish(outcome: String):
+	if finished:
+		return
+	finished = true
+	result = outcome
+	if hud != null and hud.has_method("show_result"):
+		hud.show_result(result)
+
+
 func surrender(player):
 	if finished or not _defeat_timers.has(player) or _defeat_timers[player] <= 0.0:
 		return
@@ -172,7 +227,30 @@ func _eliminate(player, units):
 	# A defeated commander's remaining army surrenders; it cannot keep fighting
 	# or rebuild while the other free-for-all participants continue.
 	for unit in units:
+		if not is_instance_valid(unit):
+			continue
+		unit.process_mode = Node.PROCESS_MODE_DISABLED
+		unit.set_process(false)
+		unit.set_physics_process(false)
+		var mv = unit.get_node_or_null("Movement")
+		if mv != null:
+			mv.set_physics_process(false)
+			mv.avoidance_enabled = false
+			NavigationServer3D.agent_set_paused(mv.get_rid(), true)
+		var ob = unit.get_node_or_null("MovementObstacle")
+		if ob != null:
+			NavigationServer3D.obstacle_set_paused(ob.get_rid(), true)
+			var poly = ob.get_node_or_null("PolygonAvoidance")
+			if poly != null:
+				NavigationServer3D.obstacle_set_paused(poly.get_rid(), true)
+	for unit in units:
+		if not is_instance_valid(unit):
+			continue
+		if unit.get_parent() != null:
+			unit.get_parent().remove_child(unit)
 		unit.queue_free()
+	if navigation != null and navigation.has_method("mark_avoidance_order_dirty"):
+		navigation.mark_avoidance_order_dirty()
 	if "_army_groups" in player:
 		player._army_groups.clear()
 	for site in load("res://source/match/world/PointOfInterestCatalog.gd").sites(self):
@@ -255,6 +333,7 @@ func objective_text():
 
 
 func restart():
+	Engine.time_scale = 1.0
 	get_tree().paused = false
 	var loading = load("res://source/main-menu/Loading.tscn").instantiate()
 	loading.match_settings = settings.duplicate(true)

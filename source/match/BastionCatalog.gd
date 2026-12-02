@@ -5,7 +5,7 @@ const Mercenaries = preload("res://source/match/world/MercenaryCatalog.gd")
 const STRUCTURE_LIMIT = 40
 const INFANTRY_ROLES = ["Infantry", "RocketInfantry", "SniperInfantry", "AssaultInfantry", "Hero"]
 const GARRISON_CAPACITY = 8
-const ROTORCRAFT_ROLES = ["Drone", "Helicopter"]
+const ROTORCRAFT_ROLES = ["Drone", "Helicopter", "SkyhookDropship"]
 const FIXED_WING_ROLES = ["Fighter", "Bomber"]
 const AIRCRAFT_ROLES = ROTORCRAFT_ROLES + FIXED_WING_ROLES
 
@@ -27,6 +27,7 @@ const NAMES = {
 	"CombatRobot": "Bulwark Walker",
 	"Drone": "Strike drone",
 	"Helicopter": "Attack helicopter",
+	"SkyhookDropship": "Skyhook dropship",
 	"Fighter": "Interceptor jet",
 	"Bomber": "Heavy bomber",
 	"AntiAirVehicle": "Flak Halftrack",
@@ -112,6 +113,11 @@ const DESCRIPTIONS = {
 		"Attack helicopter. Rockets against ground forces while hovering in place; reloads on "
 		+ "cooldown in the field. Vulnerable to rocket infantry and anti-air."
 	),
+	"SkyhookDropship":
+	(
+		"Heavy vertical airlift dropship with 8 cargo slots (Infantry: 1, Vehicles: 4). "
+		+ "Transports ground forces across ridges and rivers."
+	),
 	"ForwardRefinery":
 	(
 		"Industrial Smelter & drop-off. Smelts Raw batches into Refined Cores "
@@ -156,7 +162,8 @@ const PRODUCES = {
 	"CommandCenter": ["Worker"],
 	"Barracks": INFANTRY_ROLES,
 	"VehicleFactory": ["Tank", "AntiAirVehicle", "RepairRobot", "CombatRobot", "AdvancedTank"],
-	"AircraftFactory": ["Drone", "Helicopter", "Fighter", "Bomber"],
+	"AircraftFactory": ["Drone", "Helicopter", "SkyhookDropship", "Fighter", "Bomber"],
+	"CommandLab": ["Hero"],
 }
 const STRUCTURES = [
 	"ForwardRefinery",

@@ -40,7 +40,7 @@ func _ready():
 	MenuChrome.screen_header(
 		page,
 		tr("REPLAYS"),
-		tr("Recorded network battles · free camera · pause, speed and seek"),
+		tr("Recorded battles · free camera · pause, speed and seek"),
 		browse_btn
 	)
 
@@ -153,28 +153,48 @@ func _ready():
 
 func _refresh():
 	DirAccess.make_dir_recursive_absolute("user://replays")
+	DirAccess.make_dir_recursive_absolute("user://replays/latest")
 	_paths.clear()
 	list.clear()
-	var directory = DirAccess.open("user://replays")
-	var files = Array(directory.get_files())
-	files.sort()
-	files.reverse()
-	for filename in files:
-		if filename.ends_with(".rtsreplay"):
-			_paths.append("user://replays/" + filename)
-			list.add_item(filename.get_basename())
-	_count_badge.text = str(_paths.size())
-	status.text = (
-		tr("No recorded battles yet. Host a multiplayer battle to create a replay.")
-		if _paths.is_empty()
-		else tr("Choose a recorded battle.")
+	var entries = []
+	for spec in [
+		{"dir": "user://replays/latest", "prefix": "[Latest] "},
+		{"dir": "user://replays", "prefix": ""}
+	]:
+		var directory = DirAccess.open(spec.dir)
+		if directory == null:
+			continue
+		for filename in directory.get_files():
+			if filename.ends_with(".rtsreplay"):
+				var full_path = spec.dir.path_join(filename)
+				entries.append(
+					{
+						"path": full_path,
+						"label": spec.prefix + filename.get_basename(),
+						"mtime": FileAccess.get_modified_time(full_path),
+						"name": filename
+					}
+				)
+	entries.sort_custom(
+		func(a, b):
+			if a.mtime != b.mtime:
+				return a.mtime > b.mtime
+			return a.name > b.name
 	)
+	for entry in entries:
+		_paths.append(entry.path)
+		list.add_item(entry.label)
+	_count_badge.text = str(_paths.size())
+	var empty_msg = tr(
+		"No recorded battles yet. Play a skirmish or multiplayer battle to create a replay."
+	)
+	status.text = empty_msg if _paths.is_empty() else tr("Choose a recorded battle.")
 	_play_button.disabled = _paths.is_empty()
 	if not _paths.is_empty():
 		list.select(0)
 		_on_item_selected(0)
 	else:
-		_file_meta.text = tr("No recorded battles yet. Host a multiplayer battle to create a replay.")
+		_file_meta.text = empty_msg
 	list.grab_focus()
 
 
@@ -184,7 +204,9 @@ func _on_item_selected(index: int):
 	var path = _paths[index]
 	var mod_time = FileAccess.get_modified_time(path)
 	var stamp = Time.get_datetime_string_from_unix_time(mod_time, true) if mod_time > 0 else ""
-	_file_meta.text = path.get_file().get_basename() + (("\n" + stamp) if not stamp.is_empty() else "")
+	_file_meta.text = (
+		path.get_file().get_basename() + (("\n" + stamp) if not stamp.is_empty() else "")
+	)
 
 
 func _button(parent, caption, callback):

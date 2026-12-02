@@ -6,6 +6,7 @@ var wreck_role = "Tank"
 var wreck_faction = "bastion"
 var salvage_left = 180.0
 var refined_b: int = 0
+var original_refined_cost: int = 0
 var player = null
 var _elapsed = 0.0
 @onready var game = find_parent("Match")
@@ -13,6 +14,11 @@ var _elapsed = 0.0
 
 func _ready():
 	add_to_group("salvage_wrecks")
+	var max_amt: int = load("res://source/match/economy/SalvageRules.gd").amount(
+		wreck_faction, wreck_role
+	)
+	if max_amt > 0 and resource_a > max_amt:
+		resource_a = max_amt
 	var geometry = get_node("Geometry")
 	for child in geometry.get_children():
 		child.free()
@@ -77,7 +83,10 @@ func consume_by(unit) -> bool:
 		or salvage_left <= 0.0
 		or resource_a <= 0
 		or not known_to(unit.player)
-		or not Utils.Match.Unit.Movement.units_adhere(unit, self)
+		or not (
+			Utils.Match.Unit.Movement.units_adhere(unit, self)
+			or unit.global_position_yless.distance_to(global_position_yless) <= 2.2
+		)
 	):
 		return false
 	resource_a = 0

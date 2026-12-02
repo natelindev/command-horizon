@@ -33,6 +33,7 @@ var raw_siphoned: float = 0.0
 var raw_accumulator: float = 0.0
 var brownout_elapsed: float = 0.0
 var grace_active: bool = false
+var boost_left: float = 0.0
 
 # Frontier Crack-Rig deploy state
 var deploy_state: String = "mobile"  # mobile | deploying | deployed | packing
@@ -347,6 +348,9 @@ func _tick_helix(delta: float):
 	var speed = (
 		1.0 + (mgr.catalyst_bonus(unit.player, unit.global_position) if mgr != null else 0.0)
 	)
+	if boost_left > 0.0:
+		boost_left = maxf(0.0, boost_left - delta)
+		speed *= 1.25
 	var needed_raw = Profile.HELIX_SIPHON_RATE * delta * speed
 	raw_accumulator += needed_raw
 	var whole_raw = floori(raw_accumulator)
@@ -445,6 +449,8 @@ func is_hot_zone() -> bool:
 	var limit_sq = Profile.FRONTIER_HOT_ZONE_RADIUS * Profile.FRONTIER_HOT_ZONE_RADIUS
 	for deposit in game.get_cached_group("resource_units"):
 		if is_instance_valid(deposit) and not deposit.is_queued_for_deletion():
+			if "is_home_field" in deposit and deposit.is_home_field:
+				continue
 			if deposit.global_position_yless.distance_squared_to(pos) <= limit_sq:
 				return true
 	var mgr = _manager()

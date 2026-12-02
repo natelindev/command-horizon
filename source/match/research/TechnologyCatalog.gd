@@ -21,6 +21,7 @@ const COORDINATION_DURATION = 30.0
 # Historical mirrored research remains readable only for archived snapshots.
 # New matches expose these faction-specific branches and exclusive doctrines.
 const BRANCHES = [
+	"field_rations",
 	"reactive_armor",
 	"tandem_rockets",
 	"siege_logistics",
@@ -29,6 +30,7 @@ const BRANCHES = [
 	"slag_recirculation",
 	"fortress_doctrine",
 	"iron_blitz",
+	"prism_calibration",
 	"plasma_shields",
 	"beam_amplification",
 	"flux_capacitors",
@@ -37,6 +39,8 @@ const BRANCHES = [
 	"harmonic_lattice",
 	"phase_overload",
 	"continuous_coherence",
+	"jury_rigged_plating",
+	"turbo_injectors",
 	"scrap_cannibalization",
 	"high_octane",
 	"concealed_claymores",
@@ -48,6 +52,7 @@ const BRANCHES = [
 const FACTION_TECHNOLOGIES = {
 	"bastion":
 	[
+		"field_rations",
 		"reactive_armor",
 		"tandem_rockets",
 		"siege_logistics",
@@ -59,6 +64,7 @@ const FACTION_TECHNOLOGIES = {
 	],
 	"helix":
 	[
+		"prism_calibration",
 		"plasma_shields",
 		"beam_amplification",
 		"flux_capacitors",
@@ -70,6 +76,8 @@ const FACTION_TECHNOLOGIES = {
 	],
 	"frontier":
 	[
+		"jury_rigged_plating",
+		"turbo_injectors",
 		"scrap_cannibalization",
 		"high_octane",
 		"concealed_claymores",
@@ -104,6 +112,34 @@ const PLASMA_SHIELDS = {
 	"PhaseCondenser": 80.0,
 }
 const ITEMS = {
+	"field_rations":
+	{
+		"title": "Field Logistics",
+		"cost": Vector2i(25, 10),
+		"seconds": 25.0,
+		"requires": []
+	},
+	"prism_calibration":
+	{
+		"title": "Prism Calibration",
+		"cost": Vector2i(25, 10),
+		"seconds": 25.0,
+		"requires": []
+	},
+	"jury_rigged_plating":
+	{
+		"title": "Jury-Rigged Plating",
+		"cost": Vector2i(25, 10),
+		"seconds": 25.0,
+		"requires": []
+	},
+	"turbo_injectors":
+	{
+		"title": "Turbo Injectors",
+		"cost": Vector2i(35, 15),
+		"seconds": 30.0,
+		"requires": []
+	},
 	"plasma_shields":
 	{
 		"title": "Harmonic Shield Resonators",
@@ -348,6 +384,14 @@ static func description(id, faction):
 			+ "s duration and 25 s cooldown stay the same; all orders continue."
 		)
 	match id:
+		"field_rations":
+			return "Streamlined field supply lines improve early infantry endurance and logistics."
+		"prism_calibration":
+			return "Early optical calibration improves beam focus and sensor responsiveness."
+		"jury_rigged_plating":
+			return "Bolted scrap armor reinforces light raiders and forward units."
+		"turbo_injectors":
+			return "Forced-induction fuel rails boost Frontier rapid-response acceleration."
 		"beam_amplification":
 			return "Focused Prism beams ramp up by 15% damage each second on the same target, up to +60%."
 		"phase_thrusters":
@@ -576,7 +620,7 @@ static func valid_state(state, coordination, coordination_active = false):
 			return false
 		seen.append(id)
 	for id in seen:
-		if not _prerequisites(id, seen, coordination):
+		if not _is_doctrine(id) and not _prerequisites(id, seen, coordination):
 			return false
 	if state.active == "":
 		if state.left != -1.0 or not state.paid.is_empty():
@@ -623,6 +667,13 @@ static func _valid_payment(id, payment):
 		and payment.resource_a == price.x
 		and payment.resource_b == price.y
 	)
+
+
+static func _is_doctrine(id: String) -> bool:
+	for pair in EXCLUSIVE_PAIRS:
+		if id in pair:
+			return true
+	return false
 
 
 static func _prerequisites(id, completed, coordination):

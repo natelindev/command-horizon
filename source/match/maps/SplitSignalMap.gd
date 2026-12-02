@@ -51,20 +51,17 @@ func _ready():
 		relays.append(relay)
 	for point in DEPOSITS:
 		for offset in [
-			Vector2(-2.5, 0), Vector2.ZERO, Vector2(2.5, 0), Vector2(-1.5, -3), Vector2(1.5, -3)
+			Vector2(-2.5, 0),
+			Vector2.ZERO,
+			Vector2(2.5, 0),
+			Vector2(-1.5, -3),
+			Vector2(1.5, -3),
+			Vector2(5, 2)
 		]:
 			var resource = load("res://source/match/units/non-player/ResourceA.tscn").instantiate()
 			resource.resource_a = 400
 			resource.position = Vector3(point.x + offset.x, 0, point.y + offset.y)
 			$Resources.add_child(resource)
-		for extra in 2:
-			var electronics = (
-				load("res://source/match/units/non-player/ResourceB.tscn").instantiate()
-			)
-			electronics.resource_b = 360
-			electronics.position = Vector3(point.x + 5, 0, point.y + 2)
-			electronics.position += Vector3(0, 0, 3) * extra
-			$Resources.add_child(electronics)
 
 
 func _split_ground_cover():

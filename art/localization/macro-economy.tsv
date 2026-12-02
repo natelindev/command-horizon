@@ -1,16 +1,16 @@
-Workers: %d / %d (%s)	工人：%d / %d（%s）
+Workers: %d / %d (%s)	采集车：%d / %d（%s）
 Optimal	最佳效率
 Saturated	已饱和
 2 workers per node at full rate · third at 60% · excess wait	每个矿点前两辆全速采集 · 第三辆效率为60% · 更多车辆排队等待
 Returning cargo to drop-off	正在向卸货点运送资源
 Phase delivery · %.1fs	相位运送 · %.1f秒
 No drop-off · choose a friendly HQ or refinery	没有卸货点 · 请选择己方总部或精炼厂
-+%d M / +%d E every %d s · next in %ds	获得%d材料/%d电子元件，每%d秒一次 · 距下次%d秒
++%d M / +%d E every %d s · next in %ds	获得%d原矿/%d精炼核心，每%d秒一次 · 距下次%d秒
 +%d / min	+%d/分钟
 Economic sites · %d / %d active	经济设施 · %d/%d处运作中
 Right-click with infantry to capture at the building for %d seconds. Any damage to the infantry interrupts capture. Use Force Attack to destroy the building.	用步兵右击建筑，持续占领%d秒。步兵受到伤害会中断占领。可用强制攻击摧毁建筑。
-Tech refinery · 3 M / 1 E every 4 s · +50 M / 25 E on capture	科技精炼厂 · 每4秒获得3材料/1电子元件 · 占领时获得50材料/25电子元件
-Data relay · 2 E every 5 s · full-map radar sweep	数据中继站 · 每5秒获得2电子元件 · 全图雷达扫描
+Tech refinery · 3 M / 1 E every 4 s · +50 M / 25 E on capture	科技精炼厂 · 每4秒获得3原矿/1精炼核心 · 占领时获得50原矿/25精炼核心
+Data relay · 2 E every 5 s · full-map radar sweep	数据中继站 · 每5秒获得2精炼核心 · 全图雷达扫描
 Right-click facilities with infantry and channel for 12 seconds. Enemy infantry contest sites and suspend income.	用步兵右击设施并持续占领12秒。敌方步兵会争夺设施并暂停收入。
 R: refinery · D: data relay · M: mercenary camp · S: repair shop	R：精炼厂 · D：数据中继站 · M：雇佣兵营地 · S：维修站
 Spend 25 Nexus Energy to accelerate a friendly factory or lab by 50% for 25 seconds.	消耗25点枢纽能量，使己方工厂或实验室的生产或研究速度提高50%，持续25秒。
@@ -22,7 +22,7 @@ Data satellite relay 4	数据卫星中继站4
  · low power, %d%% speed	 · 电力不足，速度为%d%%
  Research rate: %d%%.	 研发速度：%d%%。
 Contested supply crate	争夺中的补给箱
-Supplies · %d M / %d E	补给 · %d材料 / %d电子元件
+Supplies · %d M / %d E	补给 · %d原矿 / %d精炼核心
 Ground units collect supplies by moving within reach.	地面单位靠近即可收取补给。
 Collect for a 3-second enemy radar snapshot.	收取后获得持续3秒的敌军雷达快照。
 Refined Core Canister	精炼核心容器
@@ -30,7 +30,7 @@ Refined Core Canister	精炼核心容器
 Move any ground unit within reach to claim.	移动任意地面单位靠近即可拾取。
 Recovered +%d Refined Cores	已回收 +%d 精炼核心
 Phase Condensers require 8 m spacing.	相位冷凝塔之间至少需要间隔 8 米。
-+%d M / +%d R every %d s · Catalyst +20%%	每 %d 秒获得 +%d 材料 / +%d 精炼核心 · 催化 +20%%
++%d M / +%d R every %d s · Catalyst +20%%	每 %d 秒获得 +%d 原矿 / +%d 精炼核心 · 催化 +20%%
 Core drop in %ds · Radar sweep	%d 秒后投放核心 · 雷达扫描
 Relay paused	中继站已暂停
 Refining	精炼
@@ -50,17 +50,49 @@ Discharge (+%d R)	释放 (+%d 核心)
 Deploy & Distill	部署精炼
 Pack Up	收起撤离
 Fuel Inject	燃料注入
-Build Outrider	现场组装突袭车
+Build Outrider	现场组装先驱突袭车
 Emergency Fence	黑市应急销赃
 Ready in %d s	%d 秒后就绪
 Receive +%d R	获得 +%d 精炼核心
-Emergency Black Market Fence: 40 Raw -> 10 Refined (25 s cooldown).	黑市应急销赃：40 原料换取 10 精炼核心（25 秒冷却）。
-Industrial Smelter	工业冶炼厂
+Emergency Black Market Fence: 40 Raw -> 10 Refined (25 s cooldown).	黑市应急销赃：40 原矿换取 10 精炼核心（25 秒冷却）。
+Industrial Smelter	工业冶炼炉
 Phase Condenser	相位冷凝塔
-Crack-Rig	移动精炼车
+Crack-Rig	裂解蒸馏车
 Pressurized Blast Furnaces	加压高炉
 Slag Heat Recirculation	熔渣余热循环
 Fail-Safe Capacitor Buffers	故障保护电容缓冲
 Harmonic Lattice	谐波晶格
 Exhaust Scrubbers & Quick-Hitch	尾气净化与快速牵引
 Total Battlefield Alchemy	全战场炼金术
+Industrial Smelter & drop-off. Smelts Raw batches into Refined Cores (+20% faster when Field-Fed by haulers). Uses 3 power.	工业冶炼炉兼卸货点。将原矿批次冶炼为精炼核心（由采集车前线直供时速度 +20%）。消耗 3 电力。
+Harmonic Phase Condenser. Siphons Raw into escalating T1-T3/T4 Refined yields while Power Grid stays healthy. Minimum 8 m spacing. Uses 4 power.	谐波相位冷凝塔。在电网正常时抽取原矿并逐级提升至 T1-T3/T4 精炼核心产出。最小间隔 8 米。消耗 4 电力。
+Mobile Frontier distiller truck. Deploy anywhere to refine Raw into Refined Cores (+40% faster near wrecks, Raw fields, or Catalysts).	边疆机动蒸馏车。可在任意位置部署，将原矿提炼为精炼核心（靠近残骸、矿区或催化点时速度 +40%）。
+Standard Smelter batch: 30 Raw -> 12 Refined in 15 s.	标准冶炼批次：15 秒内将 30 原矿冶炼为 12 精炼核心。
+Heavy Smelter batch: 60 Raw -> 30 Refined in 30 s (+25% efficiency).	重型冶炼批次：30 秒内将 60 原矿冶炼为 30 精炼核心（效率 +25%）。
+Requires Pressurized Blast Furnaces: 100 Raw -> 60 Refined in 42 s.	需要加压高炉：42 秒内将 100 原矿冶炼为 60 精炼核心。
++30% smelting speed for +4 Power (15 s cooldown after batch).	冶炼速度 +30%，额外消耗 4 电力（批次完成后冷却 15 秒）。
+Automatically begin the next batch when smelting completes.	当前批次冶炼完成后自动开始下一批。
+Cancel active batch and recover partial Raw (50%, or 80% Pressurized).	中止当前批次并回收部分原矿（50%，加压高炉为 80%）。
+Auto-discharge at Tier %d (%d Raw -> %d Refined in %d s).	在 T%d 自动释放（%d 原矿 -> %d 精炼核心，耗时 %d 秒）。
+Immediately bank accrued Refined Cores at the current resonance tier.	立即按当前谐振等级收取已累积的精炼核心。
+Park Crack-Rig (1.5 s) and distill 24 Raw -> 12 Refined (+40% faster in Hot Zones).	停放裂解蒸馏车（1.5 秒）并将 24 原矿蒸馏为 12 精炼核心（热点区域速度 +40%）。
+Abort active distillation (50% Raw refund) and restore mobility.	中止当前蒸馏（返还 50% 原矿）并恢复机动状态。
+Requires Total Battlefield Alchemy: spend 12 Refined to boost nearby vehicles +25% for 15 s.	需要全战场炼金术：消耗 12 精炼核心使附近载具移速与射速 +25%，持续 15 秒。
+Requires Salvage War Machine: assemble an Outrider on-site (16 Raw / 12 Refined).	需要拾荒战争机器：消耗 16 原矿 / 12 精炼核心现场组装先驱突袭车。
+Smelting %s · %d%% (+%d R)%s	正在冶炼 %s · %d%%（+%d 核心）%s
+Smelter idle · %s batch (%s)	冶炼炉空闲 · %s批次（%s）
+Heavy	重型
+Super Heavy	超重型
+Manual	手动
+Field-Fed	前线直供
+Field-Fed, Overpressure	前线直供、超压
+T%d/%d · +%d R ready	T%d/%d · +%d 核心就绪
+T%d/%d · +%d R ready · BROWNOUT GRACE	T%d/%d · +%d 核心就绪 · 断电缓冲
+T%d/%d · +%d R ready · UNSTABLE	T%d/%d · +%d 核心就绪 · 不稳定
+T%d/%d · +%d R ready · Lattice	T%d/%d · +%d 核心就绪 · 晶格链接
+Crack-Rig mobile · Deploy to distill	裂解蒸馏车机动中 · 部署后开始蒸馏
+Deploying rig · %.1fs	正在部署蒸馏车 · %.1f秒
+Packing rig · %.1fs	正在收起蒸馏车 · %.1f秒
+Distilling · %d%% (+%d R)%s	正在蒸馏 · %d%%（+%d 核心）%s
+Distilling · %d%% (+%d R) · Hot Zone	正在蒸馏 · %d%%（+%d 核心）· 热点区域
+Deployed · waiting for %d Raw	已部署 · 等待 %d 原矿

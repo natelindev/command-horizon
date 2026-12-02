@@ -25,18 +25,21 @@ var _bar
 var _slider: HSlider
 var _clock: Label
 var _play: Button
+var _tick_rate := 60
 
 
 func open(path: String) -> bool:
 	if not archive.open_read(path):
 		return _fail(archive.error)
+	var rate = archive.header.get("tick_rate")
 	if (
 		archive.header.get("protocol") != 1
-		or archive.header.get("tick_rate") != 60
+		or not (rate is int and rate in [30, 60])
 		or archive.header.get("authority") != "server"
 		or archive.header.get("shared_vision") != true
 	):
 		return _fail("Unsupported replay simulation contract.")
+	_tick_rate = rate
 	var values = Values.new()
 	var initial = values.decode(archive.header.get("initial"))
 	if not values.error.is_empty() or not initial is Dictionary or not registry.validate(initial):
@@ -62,7 +65,7 @@ func open(path: String) -> bool:
 func _process(delta):
 	if not is_instance_valid(game) or not playing or error != "":
 		return
-	tick = minf(duration, tick + delta * 60.0 * speed)
+	tick = minf(duration, tick + delta * float(_tick_rate) * speed)
 	var selected = archive.frame_at(floori(tick))
 	if selected != _frame_index:
 		_apply_until(selected)
@@ -189,9 +192,15 @@ func toggle():
 func _refresh():
 	if not is_instance_valid(_clock):
 		return
+	var minute_ticks = _tick_rate * 60
 	_clock.text = (
 		"%02d:%02d / %02d:%02d"
-		% [int(tick) / 3600, int(tick) / 60 % 60, duration / 3600, duration / 60 % 60]
+		% [
+			int(tick) / minute_ticks,
+			int(tick) / _tick_rate % 60,
+			duration / minute_ticks,
+			duration / _tick_rate % 60
+		]
 	)
 	_play.text = tr("Pause replay" if playing else "Play replay")
 	_slider.set_value_no_signal(tick)

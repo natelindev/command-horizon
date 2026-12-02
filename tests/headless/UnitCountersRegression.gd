@@ -1,7 +1,6 @@
 extends "res://tests/headless/SaveRestoreEdges.gd"
 
 var UnitCounters
-var Factions
 var Catalog
 var RosterInfo
 
@@ -10,7 +9,6 @@ func _run():
 	var original_locale = TranslationServer.get_locale()
 	TranslationServer.set_locale("en")
 	UnitCounters = load("res://source/match/combat/UnitCounters.gd")
-	Factions = load("res://source/match/FactionCatalog.gd")
 	Catalog = load("res://source/match/BastionCatalog.gd")
 	RosterInfo = load("res://source/match/hud/RosterInfo.gd")
 	root.get_node("SaveManager").autosaves_enabled = false
@@ -90,15 +88,34 @@ func _test_tooltip_formatting():
 			rocket_tooltip.contains("Countered by:"),
 			"%s: Rocket tooltip missing Countered by" % faction
 		)
-	var helix_rocket_counters = UnitCounters.format_tooltip("RocketInfantry", "helix")
+	var bastion_rocket = UnitCounters.format_tooltip("RocketInfantry", "bastion")
+	var helix_rocket = UnitCounters.format_tooltip("RocketInfantry", "helix")
+	var frontier_rocket = UnitCounters.format_tooltip("RocketInfantry", "frontier")
+	_check(
+		bastion_rocket == helix_rocket and bastion_rocket == frontier_rocket,
+		"Counter tooltip should be faction-neutral across all factions"
+	)
 	_check(
 		(
-			helix_rocket_counters.contains("Phase infiltrator")
-			or helix_rocket_counters.contains("Sniper")
-			or helix_rocket_counters.contains("Operator")
+			helix_rocket.contains("Main Battle Armor")
+			and helix_rocket.contains("Long-Range Precision Marksman")
+			and helix_rocket.contains("Light Line Infantry")
 		),
-		"Helix counter tooltip should reflect Helix unit titles"
+		"Counter tooltip should list tactical role labels"
 	)
+	for forbidden in [
+		"Phase infiltrator",
+		"Needle skimmer",
+		"Outrider",
+		"Operator",
+		"Marshal Aegis",
+		"Spectre Nyx",
+		"Pathfinder Rook",
+	]:
+		_check(
+			not helix_rocket.contains(forbidden),
+			"Counter tooltip leaked faction-specific name: " + forbidden
+		)
 
 
 func _test_unit_facts():
@@ -113,12 +130,21 @@ func _test_localized_counters():
 	TranslationServer.set_locale("zh_CN")
 	var tooltip = UnitCounters.format_tooltip("RocketInfantry", "helix")
 	_check(tooltip.begins_with("克制："), "Counter tooltip prefix was not translated")
-	_check(tooltip.contains("针刺悬浮战车"), "Counter tooltip faction names were not translated")
+	_check(tooltip.contains("主战装甲"), "Counter tooltip tactical role was not translated")
+	_check(not tooltip.contains("针刺悬浮战车"), "Counter tooltip leaked faction-specific Chinese name")
 	_check(tooltip.contains("\n被克制："), "Counter tooltip weakness prefix was not translated")
 	var facts = UnitCounters.format_facts("Tank", "bastion")
 	_check(facts[0] == "定位：主战装甲", "Unit role label or prefix was not translated")
 	_check(facts[1].begins_with("克制："), "Unit strengths were not translated")
 	_check(facts[2].begins_with("被克制："), "Unit weaknesses were not translated")
+	var ascii_word = RegEx.new()
+	ascii_word.compile("[A-Za-z]{3,}")
+	for role in UnitCounters.COUNTERS.keys():
+		var tip = UnitCounters.format_tooltip(role, "helix")
+		_check(
+			ascii_word.search(tip) == null,
+			"Untranslated English token in zh_CN tooltip for %s: %s" % [role, tip]
+		)
 	TranslationServer.set_locale("en")
 	_test_tooltip_formatting()
 	_test_unit_facts()

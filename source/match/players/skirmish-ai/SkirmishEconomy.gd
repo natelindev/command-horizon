@@ -4,6 +4,7 @@ const Harvest = preload("res://source/match/units/actions/CollectingResourcesSeq
 const Labor = preload("res://source/match/players/skirmish-ai/SkirmishLabor.gd")
 const Rules = preload("res://source/match/combat/CombatRules.gd")
 const Players = preload("res://source/match/Players.gd")
+const Mercenaries = preload("res://source/match/world/MercenaryCatalog.gd")
 const HOME_RADIUS = 30.0
 const GUARD_RADIUS = 10.0
 const THREAT_CELL = 16.0
@@ -200,6 +201,8 @@ static func guards(units):
 			return (
 				unit.movement_speed > 0
 				and unit.attack_range != null
+				and unit.type != "Worker"
+				and unit.type not in Mercenaries.ROLES
 				and unit.movement_domain == Constants.Match.Navigation.Domain.TERRAIN
 				and unit.hp >= unit.hp_max * 0.5
 			)

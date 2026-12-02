@@ -203,6 +203,10 @@ var _native_state: RefCounted
 var _base_attack_damage = null
 var _base_attack_interval = null
 var _base_attack_range = null
+var _last_damage_source = null
+var _applied_vet_rank: int = 0
+var _phase_deflection_cd: float = 0.0
+var _armor_debuff_left: float = 0.0
 
 @onready var _match = find_parent("Match")
 
@@ -317,9 +321,31 @@ func update_shields():
 
 func _physics_process(delta):
 	regarrison_lock_left = maxf(0.0, regarrison_lock_left - delta)
+	if _phase_deflection_cd > 0.0:
+		_phase_deflection_cd = maxf(0.0, _phase_deflection_cd - delta)
+	if _armor_debuff_left > 0.0:
+		_armor_debuff_left = maxf(0.0, _armor_debuff_left - delta)
+		if _armor_debuff_left <= 0.0 and has_meta("armor_debuff"):
+			remove_meta("armor_debuff")
+	if _applied_vet_rank != _veterancy_rank and hp_max != null and hp_max > 0:
+		var old_factor: float = Veterancy.hp_factor(_applied_vet_rank)
+		var new_factor: float = Veterancy.hp_factor(_veterancy_rank)
+		if not is_equal_approx(old_factor, new_factor):
+			var old_max: float = float(hp_max)
+			hp_max = (old_max / old_factor) * new_factor
+			hp = minf(hp, hp_max)
+		_applied_vet_rank = _veterancy_rank
 	if battlefield_salvage != null:
 		battlefield_salvage.tick(delta)
-	if _match == null or hp == null or hp <= 0 or shields_max <= 0 or shields >= shields_max:
+	if _match == null or hp == null or hp <= 0:
+		return
+	if (
+		_veterancy_rank >= 3
+		and hp < hp_max
+		and _match.simulation_time - last_enemy_damage_time >= Veterancy.OOC_REGEN_DELAY
+	):
+		hp = minf(hp_max, hp + float(hp_max) * Veterancy.OOC_REGEN_RATE * delta)
+	if shields_max <= 0 or shields >= shields_max:
 		return
 	if _match.simulation_time - shield_component.last_damage_time < shield_component.recharge_delay:
 		return
@@ -362,14 +388,53 @@ func receive_shot(shot, point = null, share = 1.0, presentation_weapon = {}):
 
 func receive_damage(source, amount, point = null, presentation_weapon = {}):
 	if amount > 0 and hp > 0:
+		_last_damage_source = source
+		if optical_cloak != null:
+			optical_cloak.reveal()
 		amount *= battlefield_salvage.damage_factor() if battlefield_salvage != null else 1.0
 		if suppression != null:
 			amount *= suppression.direct_damage_factor(presentation_weapon)
+		if abilities != null and abilities.is_active("iron_bulwark"):
+			amount *= 0.6
+		if (
+			_veterancy_rank >= 3
+			and player != null
+			and player.faction == "bastion"
+			and is_instance_valid(source)
+			and source is Node3D
+		):
+			var to_src: Vector3 = (source.global_position - global_position) * Vector3(1, 0, 1)
+			var fwd: Vector3 = (-global_basis.z) * Vector3(1, 0, 1)
+			if to_src.length_squared() > 0.001 and fwd.length_squared() > 0.001:
+				if to_src.normalized().dot(fwd.normalized()) > 0.35:
+					amount *= 0.75
+		if (
+			is_instance_valid(source)
+			and "veterancy_rank" in source
+			and source.veterancy_rank >= 3
+			and "player" in source
+			and source.player != null
+			and not load("res://source/match/Players.gd").allied(source.player, player)
+			and source.player.faction == "frontier"
+		):
+			set_meta("armor_debuff", 0.2)
+			_armor_debuff_left = 5.0
 		last_enemy_damage_time = _match.simulation_time
 		var impact_point = point if point != null else global_position + Vector3.UP * 0.5
 		var before_shield = amount
 		if presentation_weapon.get("shield_pierce", false):
 			shield_component.last_damage_time = _match.simulation_time
+		elif (
+			_veterancy_rank >= 3
+			and player != null
+			and player.faction == "helix"
+			and shields > 0.0
+			and amount > shields
+			and _phase_deflection_cd <= 0.0
+		):
+			shield_component.absorb(shields, _match.simulation_time)
+			amount = 0.0
+			_phase_deflection_cd = 8.0
 		else:
 			amount = shield_component.absorb(amount, _match.simulation_time)
 		if amount < before_shield:
@@ -381,7 +446,20 @@ func receive_damage(source, amount, point = null, presentation_weapon = {}):
 				# Damage-sensitive actions still react when the hull is protected.
 				MatchSignals.unit_damaged.emit(self)
 		var actual_damage = minf(amount, hp)
-		Veterancy.award(source, self, actual_damage, amount >= hp)
+		var killed = amount >= hp
+		Veterancy.award(source, self, actual_damage, killed)
+		if (
+			killed
+			and is_instance_valid(source)
+			and "veterancy_rank" in source
+			and source.veterancy_rank >= 3
+			and "player" in source
+			and source.player != null
+			and source.player.faction == "helix"
+			and not load("res://source/match/Players.gd").allied(source.player, player)
+			and source.shields_max > 0.0
+		):
+			source.shields = minf(source.shields_max, source.shields + source.shields_max * 0.25)
 		if amount > 0:
 			if _match.combat_effects != null:
 				_match.combat_effects.impact(self, source, impact_point, presentation_weapon)
@@ -640,6 +718,9 @@ func _handle_unit_death():
 	if refining != null and refining.has_method("on_owner_destroyed"):
 		refining.on_owner_destroyed()
 	MatchSignals.unit_destroying.emit(self)
+	MatchSignals.unit_destroyed.emit(
+		self, _last_damage_source if is_instance_valid(_last_damage_source) else null
+	)
 	if _match != null and _match.combat_effects != null:
 		_match.combat_effects.destruction(self)
 	tree_exited.connect(func(): MatchSignals.unit_died.emit(self))

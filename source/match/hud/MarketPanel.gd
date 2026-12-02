@@ -12,19 +12,32 @@ var _refresh_left = 0.0
 func _ready():
 	add_theme_constant_override("separation", 6)
 	_contracts = load("res://source/match/economy/FrontierAirContracts.gd").get_for(player)
+	var gate = load("res://source/match/network/NetworkGate.gd")
 	var exchanges = HBoxContainer.new()
 	exchanges.add_theme_constant_override("separation", 6)
 	add_child(exchanges)
 	for direction in ["buy_electronics", "buy_materials"]:
 		var button = Choice.new()
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(func(): player.market_exchange(direction))
+		button.pressed.connect(
+			func():
+				if gate.session_for(player) != null or gate.recorder_for(player) != null:
+					gate.intercept(player, {"kind": "exchange", "direction": direction})
+					return
+				player.market_exchange(direction)
+		)
 		exchanges.add_child(button)
 		_buttons[direction] = button
 	var fence = Choice.new()
 	fence.name = "BlackMarketFence"
 	fence.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	fence.pressed.connect(func(): player.fence_exchange())
+	fence.pressed.connect(
+		func():
+			if gate.session_for(player) != null or gate.recorder_for(player) != null:
+				gate.intercept(player, {"kind": "black_market_fence"})
+				return
+			player.fence_exchange()
+	)
 	exchanges.add_child(fence)
 	_buttons["fence"] = fence
 	var aircraft = HBoxContainer.new()
@@ -34,7 +47,19 @@ func _ready():
 		var button = Choice.new()
 		button.name = "Contract" + role
 		button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		button.pressed.connect(func(): _contracts.hire(role))
+		button.pressed.connect(
+			func():
+				if gate.session_for(player) != null:
+					gate.intercept(player, {"kind": "hire_aircraft", "role": role})
+					return
+				var recorder = gate.recorder_for(player)
+				if recorder != null:
+					if gate._recorder_allows(recorder, player):
+						gate.intercept(player, {"kind": "hire_aircraft", "role": role})
+						_contracts.hire(role)
+					return
+				_contracts.hire(role)
+		)
 		aircraft.add_child(button)
 		_aircraft[role] = button
 	player.changed.connect(refresh)

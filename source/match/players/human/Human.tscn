@@ -8,7 +8,7 @@
 
 [ext_resource type="Script" path="res://source/match/audio/BattleVoice.gd" id="6_voice"]
 
-[node name="Human" type="Node3D"]
+[node name="Human" type="Node3D" groups=["human_players"]]
 script = ExtResource("1_7iu1j")
 color = Color(0.4, 0.694118, 1, 1)
 

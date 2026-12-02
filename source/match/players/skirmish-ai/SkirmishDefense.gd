@@ -2,6 +2,7 @@ extends RefCounted
 
 const Rules = preload("res://source/match/combat/CombatRules.gd")
 const Difficulty = preload("res://source/match/players/skirmish-ai/SkirmishDifficulty.gd")
+const Mercenaries = preload("res://source/match/world/MercenaryCatalog.gd")
 
 
 static func under_raid(game, player, units, contacts) -> bool:
@@ -61,7 +62,13 @@ static func plan(game, player, units, contacts):
 			groups.append(group)
 		group.count += 1
 	var available = units.filter(
-		func(unit): return unit.movement_speed > 0 and unit.attack_range != null
+		func(unit):
+			return (
+				unit.movement_speed > 0
+				and unit.attack_range != null
+				and unit.type != "Worker"
+				and unit.type not in Mercenaries.ROLES
+			)
 	)
 	var assignments = []
 	var assigned_groups = []

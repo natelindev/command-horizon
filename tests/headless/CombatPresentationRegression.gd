@@ -109,7 +109,9 @@ func _run():
 	aftermath_script = load("res://source/match/effects/BattleAftermath.gd")
 	options = root.get_node("Globals").options
 	var original_reduced = options.reduced_flashes
+	var original_health_bars = options.health_bars
 	options.reduced_flashes = false
+	options.health_bars = 0
 	_health_chunks()
 	_subpixel_health()
 	_selection_designs()
@@ -123,6 +125,7 @@ func _run():
 	_impact_families()
 	await _particle_material_lifetime()
 	options.reduced_flashes = original_reduced
+	options.health_bars = original_health_bars
 	for message in errors:
 		push_error(message)
 	print("Combat presentation: %d failures" % errors.size())
@@ -353,9 +356,11 @@ func _elevated_selection():
 	footprint._process(0.016)
 	_check(footprint.visible, "Flat ground lost ownership footprint")
 	stage.map.height = 3.0
+	unit.position = Vector3(1.0, 3.0, 0.0)
 	footprint._process(0.016)
 	_check(not footprint.visible, "Elevated ground retained ownership footprint")
 	stage.map.height = 0.0
+	unit.position = Vector3.ZERO
 	footprint._process(0.016)
 	_check(footprint.visible, "Ownership footprint did not return on flat ground")
 	selection.select()
@@ -366,21 +371,40 @@ func _elevated_selection():
 		"Flat ground lost selection indicators"
 	)
 	stage.map.height = 3.0
+	unit.position = Vector3(1.0, 3.0, 0.0)
 	selection._process(0.016)
 	_check(
-		not selection._circle.visible and not selection._range_ring.visible,
-		"Elevated ground retained selection indicators"
+		selection._circle.visible and selection._range_ring.visible,
+		"Elevated ground hid selection indicators"
+	)
+	_check(
+		is_equal_approx(selection._circle.global_position.y, 3.04),
+		"Elevated selection circle did not conform to terrain height"
+	)
+	_check(
+		is_equal_approx(selection._range_ring.get_aabb().position.y, 3.08),
+		"Elevated range ring did not sample terrain height + 0.08"
 	)
 	stage.map.height = 0.0
+	unit.position = Vector3(2.0, 0.0, 0.0)
 	selection._process(0.016)
 	_check(
 		selection._circle.visible and selection._range_ring.visible,
 		"Selection indicators did not return on flat ground"
 	)
+	_check(
+		is_equal_approx(selection._circle.global_position.y, 0.04),
+		"Flat selection circle did not return to ground height"
+	)
 	stage.map.height = 3.0
+	unit.position = Vector3(2.0, 5.0, 0.0)
 	unit.movement_domain = root.get_node("Constants").Match.Navigation.Domain.AIR
 	selection._process(0.016)
 	_check(selection._circle.visible, "Aircraft selection was hidden over elevated ground")
+	_check(
+		is_equal_approx(selection._circle.global_position.y, 5.0),
+		"Aircraft selection circle snapped to ground instead of airframe"
+	)
 	selection.deselect()
 	stage.free()
 	side.free()
@@ -403,13 +427,27 @@ func _cached_elevated_selection():
 	_check(stage.map.terrain.reads == 1, "Stationary selection repeated authored height queries")
 	selection.select()
 	_check(not footprint.is_processing(), "Hidden ownership footprint retained a render callback")
+	var reads_while_selected = stage.map.terrain.reads
 	for index in 10:
 		footprint._process(0.016)
-	_check(stage.map.terrain.reads == 1, "Hidden ownership footprint queried selected terrain")
+	_check(
+		stage.map.terrain.reads == reads_while_selected,
+		"Hidden ownership footprint queried selected terrain"
+	)
 	unit.position.x = 6.0
 	selection._process(0.016)
-	_check(not selection._circle.visible, "Same-tick teleport retained a flat selection mark")
-	_check(stage.map.terrain.reads == 2, "Movement did not invalidate the exact height sample")
+	_check(selection._circle.visible, "Elevated selection hid ground circle")
+	_check(
+		is_equal_approx(selection._circle.global_position.y, 3.04),
+		"Same-tick teleport did not conform selection circle to plateau height"
+	)
+	var reads_before = stage.map.terrain.reads
+	for index in 5:
+		_check(selection._on_elevated_ground(), "Elevated sample changed its elevation meaning")
+	_check(
+		stage.map.terrain.reads == reads_before + 1,
+		"Movement did not invalidate the exact height sample"
+	)
 	selection.deselect()
 	_check(footprint.is_processing(), "Deselect did not resume ownership marker updates")
 	_check(not footprint.visible, "Deselect briefly displayed an elevated ownership mark")

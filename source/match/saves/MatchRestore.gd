@@ -203,6 +203,8 @@ func restore(tree, snapshot):
 		game.battlefield_events.restore_state(_data.events, entities)
 	if "refining_manager" in game and game.refining_manager != null:
 		game.refining_manager.restore_state(_data.refining, entities)
+	_restore_hero_beacons(game)
+	_restore_campaign_scenario(game)
 	game._visual_serial = _data.visual_serial
 	if not await _synchronize(tree, game):
 		return {
@@ -292,7 +294,10 @@ func restore(tree, snapshot):
 			activity.refresh(0.0)
 	warnings.append_array(actions.warnings)
 	_army_groups(game)
-	if Campaigns.is_story(game.settings.mission_id):
+	if _data.has("campaign_scenario") and not _data.campaign_scenario.is_empty():
+		if game.map.has_method("restore_state") and _data.mission.has("relays"):
+			game.map.restore_state(_data.mission, entities)
+	elif Campaigns.is_story(game.settings.mission_id):
 		game.restore_operation(_data.mission, entities)
 	elif game.settings.mission_id == "" and game.map.has_method("restore_state"):
 		game.map.restore_state(_data.mission, entities)
@@ -422,6 +427,7 @@ func _production(unit, saved):
 		job.unit_prototype = load(_factions.scene_path(unit.player.faction, item.role))
 		queue._enqueue_element(job)
 	queue.restore_assembly_state(saved.assembly_state)
+	queue.auto_repeat_roles = saved.auto_repeat_roles.duplicate()
 
 
 func _orders(unit, saved):
@@ -549,6 +555,34 @@ func _copy(object, data, keys):
 	for key in keys:
 		var value = data[key]
 		object.set(key, value.duplicate(true) if value is Dictionary or value is Array else value)
+
+
+func _restore_hero_beacons(game):
+	if game.has_method("restore_hero_beacons"):
+		game.restore_hero_beacons(_data.hero_beacons, entities)
+		return
+	if "hero_beacons" in game:
+		if game.hero_beacons is Object and game.hero_beacons.has_method("restore_state"):
+			game.hero_beacons.restore_state(_data.hero_beacons, entities)
+		elif game.hero_beacons is Array:
+			game.hero_beacons = _data.hero_beacons.duplicate(true)
+
+
+func _restore_campaign_scenario(game):
+	if _data.campaign_scenario.is_empty():
+		return
+	if game.has_method("restore_campaign_scenario"):
+		game.restore_campaign_scenario(_data.campaign_scenario, entities)
+		return
+	if "campaign_scenario" in game:
+		if (
+			game.campaign_scenario != null
+			and game.campaign_scenario is Object
+			and game.campaign_scenario.has_method("restore_state")
+		):
+			game.campaign_scenario.restore_state(_data.campaign_scenario, entities)
+		elif game.campaign_scenario is Dictionary:
+			game.campaign_scenario = _data.campaign_scenario.duplicate(true)
 
 
 func _fail(message):

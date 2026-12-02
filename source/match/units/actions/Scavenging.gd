@@ -15,7 +15,7 @@ static func eligible(unit, wreck) -> bool:
 	)
 
 
-func _process(delta):
+func _physics_process(delta):
 	if not eligible(_unit, _target_unit):
 		queue_free()
 		return

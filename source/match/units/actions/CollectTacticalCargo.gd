@@ -3,7 +3,17 @@ extends "res://source/match/units/actions/MovingToUnit.gd"
 var elapsed = 0.0
 
 
+func _ready():
+	set_process(false)
+	super()
+
+
 func _process(delta):
+	if not is_processing():
+		_physics_process(delta)
+
+
+func _physics_process(delta):
 	if not is_instance_valid(_target_unit) or not _target_unit.can_collect(_unit):
 		queue_free()
 		return

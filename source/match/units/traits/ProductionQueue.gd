@@ -37,6 +37,7 @@ var exit_blocked = false
 var last_completed_role := ""
 var completed_streak := 0
 var idle_grace_left := 0.0
+var auto_repeat_roles: Array = []
 var _queue = []
 
 @onready var _unit = get_parent()
@@ -47,21 +48,70 @@ func _ready():
 	set_physics_process(true)
 
 
+func _fixed_tick() -> bool:
+	var gate = load("res://source/match/network/NetworkGate.gd")
+	return gate.session_for(_unit) != null or gate.recorder_for(_unit) != null
+
+
 func _process(delta):
-	if load("res://source/match/network/NetworkGate.gd").session_for(_unit) == null:
+	if not _fixed_tick() or not is_processing():
 		_advance(delta)
 
 
 func _physics_process(delta):
-	var network = load("res://source/match/network/NetworkGate.gd").session_for(_unit)
-	if network != null and network.authority:
+	var gate = load("res://source/match/network/NetworkGate.gd")
+	var network = gate.session_for(_unit)
+	if (
+		(network != null and network.authority)
+		or (network == null and gate.recorder_for(_unit) != null)
+	):
 		_advance(delta)
+
+
+func set_auto_repeat(role: String, enabled: bool) -> bool:
+	var gate = load("res://source/match/network/NetworkGate.gd")
+	if gate.intercept(
+		_unit,
+		{
+			"kind": "production_repeat",
+			"unit": gate.id_for(_unit),
+			"role": role,
+			"enabled": enabled,
+		}
+	):
+		return true
+	if enabled:
+		if role not in auto_repeat_roles:
+			auto_repeat_roles.append(role)
+		_try_enqueue_auto_repeat()
+	else:
+		auto_repeat_roles.erase(role)
+	return true
+
+
+func _try_enqueue_auto_repeat() -> void:
+	if auto_repeat_roles.is_empty() or not _queue.is_empty() or not _unit.is_constructed():
+		return
+	for role in auto_repeat_roles:
+		var path: String = Factions.scene_path(_unit.player.faction, role)
+		if path.is_empty() or not ResourceLoader.exists(path):
+			continue
+		var cost = Factions.production_cost(_unit.player, role)
+		if not _unit.player.has_resources(cost):
+			continue
+		if not Factions.available(_unit.player, role, false):
+			continue
+		var proto = load(path)
+		if proto != null and produce(proto) != null:
+			return
 
 
 func _advance(delta):
 	if _queue.is_empty():
-		_advance_idle(delta)
-		return
+		_try_enqueue_auto_repeat()
+		if _queue.is_empty():
+			_advance_idle(delta)
+			return
 	if not _unit.is_constructed():
 		return
 	delta *= _unit.player.production_factor(_unit)
@@ -149,14 +199,14 @@ func _completed(element):
 	completed_streak = mini(3, completed_streak + 1) if role == last_completed_role else 1
 	last_completed_role = role
 	idle_grace_left = STREAK_GRACE if _queue.is_empty() else 0.0
-	set_process(true)
+	set_process(not _fixed_tick())
 
 
 func _advance_idle(delta: float):
 	idle_grace_left = maxf(0.0, idle_grace_left - delta)
 	if idle_grace_left <= 0.0:
 		_reset_streak()
-		set_process(not _queue.is_empty())
+		set_process(not _queue.is_empty() and not _fixed_tick())
 
 
 func _reset_streak():
@@ -177,7 +227,7 @@ func restore_assembly_state(state: Dictionary):
 	last_completed_role = state.get("last_completed_role", "")
 	completed_streak = state.get("completed_streak", 0)
 	idle_grace_left = state.get("idle_grace_left", 0.0)
-	set_process(not _queue.is_empty() or idle_grace_left > 0.0)
+	set_process((not _queue.is_empty() or idle_grace_left > 0.0) and not _fixed_tick())
 
 
 func restore_departure():
@@ -232,6 +282,9 @@ func blocked_reason(include_exit = true):
 
 func produce(unit_prototype, ignore_limit = false):
 	var gate = load("res://source/match/network/NetworkGate.gd")
+	var recorder = gate.recorder_for(_unit)
+	if recorder != null and recorder._finished and not recorder.applying:
+		return null
 	if gate.intercept(
 		_unit,
 		{
@@ -285,10 +338,11 @@ func cancel_all():
 
 func cancel(element):
 	var gate = load("res://source/match/network/NetworkGate.gd")
-	if gate.intercept(
-		_unit,
-		{"kind": "cancel_production", "unit": gate.id_for(_unit), "index": _queue.find(element)}
-	):
+	if gate.owns_orders(_unit):
+		var unit_id = gate.id_for(_unit)
+		var index = _queue.find(element)
+		if not unit_id.is_empty() and index >= 0:
+			gate.intercept(_unit, {"kind": "cancel_production", "unit": unit_id, "index": index})
 		return
 	if not element in _queue:
 		return
@@ -302,7 +356,7 @@ func cancel(element):
 func _enqueue_element(element):
 	_queue.push_back(element)
 	idle_grace_left = 0.0
-	set_process(true)
+	set_process(not _fixed_tick())
 	element_enqueued.emit(element)
 
 
@@ -312,7 +366,7 @@ func _remove_element(element):
 		departure = null
 		exit_blocked = false
 	_queue.erase(element)
-	set_process(not _queue.is_empty() or idle_grace_left > 0.0)
+	set_process((not _queue.is_empty() or idle_grace_left > 0.0) and not _fixed_tick())
 	element_removed.emit(element)
 
 
@@ -337,6 +391,10 @@ func _finalize_production(former_queue_element, launch, placements = []):
 		var produced_unit = former_queue_element.unit_prototype.instantiate()
 		var placement = placements[mini(index, placements.size() - 1)]
 		MatchSignals.setup_and_spawn_unit.emit(produced_unit, placement, _unit.player)
+		if produced_unit.type == "Hero" and _unit._match != null and _unit._match.has_method("consume_hero_beacon"):
+			var beacon: Dictionary = _unit._match.consume_hero_beacon(_unit.player)
+			if not beacon.is_empty():
+				produced_unit.experience = float(beacon.get("saved_xp", 0.0))
 		if index == 0:
 			launch.handoff(produced_unit)
 		MatchSignals.unit_production_finished.emit(produced_unit, _unit)

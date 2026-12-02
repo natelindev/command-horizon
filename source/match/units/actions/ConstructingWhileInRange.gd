@@ -24,7 +24,7 @@ func _exit_tree():
 	_unit.get_node("Sparkling").disable()
 
 
-func _process(delta):
+func _physics_process(delta):
 	if not is_instance_valid(_target_unit):
 		queue_free()
 		return

@@ -14,6 +14,8 @@ func apply(slot: int, intent: Dictionary) -> bool:
 		_factions = load("res://source/match/FactionCatalog.gd")
 	if not Protocol.new().valid_intent(intent):
 		return _fail("Invalid command.")
+	if intent.has("player_id") and intent.player_id != slot:
+		return _fail("Command player slot mismatch.")
 	var player = session.entities().get("player-%d" % slot)
 	if not is_instance_valid(player) or session.game._defeat_timers.get(player, 0) <= 0:
 		return _fail("Commander is no longer active.")
@@ -23,6 +25,8 @@ func apply(slot: int, intent: Dictionary) -> bool:
 	# No entry mutates the match until every reference, owner and point in this
 	# gesture has passed validation. Live affordability still applies per job.
 	for entry in intents:
+		if entry.has("player_id") and entry.player_id != slot:
+			return _fail("Command player slot mismatch.")
 		var context = _resolve(player, entry, cohorts)
 		if context.is_empty():
 			return false
@@ -49,14 +53,49 @@ func apply(slot: int, intent: Dictionary) -> bool:
 	return accepted
 
 
+func _entity_lookup(ref):
+	if ref is String:
+		if ref.is_empty():
+			return null
+		var found = session.entities().get(ref)
+		if found == null and is_instance_valid(session.game) and session.game.is_inside_tree():
+			var tree = session.game.get_tree()
+			for group in ["neutral_targets", "engineering_entities"]:
+				for node in tree.get_nodes_in_group(group):
+					if (
+						is_instance_valid(node)
+						and not node.is_queued_for_deletion()
+						and "neutral_id" in node
+						and node.neutral_id == ref
+					):
+						session.entities()[ref] = node
+						return node
+		return found
+	if ref is int:
+		return null if ref < 0 else session.entities().get("unit-%d" % ref)
+	return null
+
+
 func _resolve(player, intent, cohorts: Dictionary) -> Dictionary:
-	var unit = session.entities().get(intent.get("unit", ""))
-	if intent.has("unit") and not _owned(unit, player):
-		_fail("Command does not own this unit.")
-		return {}
+	var unit = null
+	if intent.has("unit"):
+		unit = _entity_lookup(intent.unit)
+		if not _owned(unit, player):
+			_fail("Command does not own this unit.")
+			return {}
+	elif intent.has("unit_id"):
+		unit = _entity_lookup(intent.unit_id)
+		if not _owned(unit, player):
+			_fail("Command does not own this unit.")
+			return {}
+	elif intent.has("building_id"):
+		unit = _entity_lookup(intent.building_id)
+		if not _owned(unit, player):
+			_fail("Command does not own this unit.")
+			return {}
 	var units = []
-	for id in intent.get("units", []):
-		var member = session.entities().get(id)
+	for id in intent.get("unit_ids", intent.get("units", [])):
+		var member = _entity_lookup(id)
 		if not _owned(member, player):
 			_fail("Command does not own every selected unit.")
 			return {}
@@ -65,15 +104,23 @@ func _resolve(player, intent, cohorts: Dictionary) -> Dictionary:
 	if point.is_finite() and not _inside(point):
 		_fail("Order is outside the battlefield.")
 		return {}
-	var target = session.entities().get(intent.get("target", ""))
-	if intent.has("target") and not is_instance_valid(target):
-		_fail("Target no longer exists.")
-		return {}
+	var target = null
+	if intent.has("target"):
+		target = _entity_lookup(intent.target)
+		if not is_instance_valid(target):
+			_fail("Target no longer exists.")
+			return {}
+	elif intent.has("target_id"):
+		if intent.target_id is String or (intent.target_id is int and intent.target_id >= 0):
+			target = _entity_lookup(intent.target_id)
+			if not is_instance_valid(target):
+				_fail("Target no longer exists.")
+				return {}
 	var cohort = null
 	if intent.has("members"):
 		var key = JSON.stringify(intent.members)
 		if not cohorts.has(key):
-			var members = intent.members.map(func(id): return session.entities().get(id))
+			var members = intent.members.map(func(id): return _entity_lookup(id))
 			if not members.all(func(node): return _owned(node, player)):
 				_fail("Command does not own every formation member.")
 				return {}
@@ -85,6 +132,14 @@ func _resolve(player, intent, cohorts: Dictionary) -> Dictionary:
 func _execute(player, unit, units, point, target, intent, cohort = null) -> bool:
 	match intent.kind:
 		"order":
+			if (
+				intent.order == "gather"
+				and intent.get("append", false)
+				and is_instance_valid(target)
+				and "type" in target
+				and target.type == "ForwardRefinery"
+			):
+				return _fail("Cannot queue drop-off to ForwardRefinery.")
 			var accepted = false
 			for member in units:
 				if member.manual_orders == null:
@@ -105,6 +160,12 @@ func _execute(player, unit, units, point, target, intent, cohort = null) -> bool
 					elif member.garrison_mount != null:
 						for occupant in member.garrison_mount.occupants.duplicate():
 							member.garrison_mount.leave(occupant)
+						if (
+							is_instance_valid(session.game)
+							and session.game.navigation != null
+							and session.game.navigation.has_method("mark_avoidance_order_dirty")
+						):
+							session.game.navigation.mark_avoidance_order_dirty()
 						accepted = true
 					continue
 				var order = {"kind": intent.order, "point": point}
@@ -129,6 +190,35 @@ func _execute(player, unit, units, point, target, intent, cohort = null) -> bool
 					intent.order not in ["move", "attack_move", "patrol", "sweep"]
 					and target == null
 				):
+					continue
+				if (
+					intent.order == "gather"
+					and not intent.get("append", false)
+					and is_instance_valid(target)
+					and "type" in target
+					and target.type == "ForwardRefinery"
+				):
+					var harvest_cls = load(
+						"res://source/match/units/actions/CollectingResourcesSequentially.gd"
+					)
+					if harvest_cls.is_applicable(member, target):
+						var audible = member.manual_orders._gate_audible_override == true
+						var feedback_kind = member.manual_orders._gate_feedback_override
+						member.manual_orders.cancel()
+						member.action = member.manual_orders._take_gate_action(
+							harvest_cls.new(target)
+						)
+						if audible:
+							MatchSignals.unit_order_issued.emit(member, intent.order)
+							member.manual_orders._feedback(
+								order,
+								true,
+								false,
+								true,
+								"",
+								"" if feedback_kind == null else str(feedback_kind)
+							)
+						accepted = true
 					continue
 				accepted = (
 					member.manual_orders.submit(order, intent.get("append", false)) or accepted
@@ -164,7 +254,22 @@ func _execute(player, unit, units, point, target, intent, cohort = null) -> bool
 				return player.technology.cancel()
 			return player.technology.cancel_queued(intent.index)
 		"ability":
-			return unit.abilities != null and unit.abilities.trigger(intent.id, point, target)
+			return _execute_ability(unit, units, point, target, intent)
+		"refiner_config":
+			return _execute_refiner(units, intent)
+		"black_market_fence":
+			return player.fence_exchange()
+		"weapon_mode":
+			var accepted = false
+			for member in units:
+				if (
+					member.has_method("request_weapon_mode")
+					and member.request_weapon_mode(intent.mode)
+				):
+					accepted = true
+			return accepted
+		"production_repeat":
+			return _execute_production_repeat(player, unit, intent)
 		"exchange":
 			return player.market_exchange(intent.direction)
 		"hire_aircraft":
@@ -287,6 +392,112 @@ func _build(player, point, intent) -> bool:
 	workers[0].manual_orders.submit(
 		{"kind": "construct", "point": point, "target": weakref(prototype)}
 	)
+	return true
+
+
+func _execute_ability(unit, units, point: Vector3, target, intent: Dictionary) -> bool:
+	var ability_id: String = intent.get("ability_id", intent.get("id", ""))
+	if ability_id.is_empty():
+		return false
+	var casters = units if not units.is_empty() else ([unit] if unit != null else [])
+	if casters.is_empty():
+		return false
+	var queue_append: bool = intent.get("queue_append", false)
+	if intent.get("group_sync", false):
+		var accepted = false
+		for member in casters:
+			if member.abilities == null:
+				continue
+			var ok = (
+				member.abilities.queue_or_trigger(ability_id, point, target)
+				if queue_append and member.abilities.has_method("queue_or_trigger")
+				else member.abilities.trigger(ability_id, point, target)
+			)
+			accepted = ok or accepted
+		return accepted
+	var ordered = casters.duplicate()
+	if intent.get("smart_subcast", false) and point.is_finite():
+		ordered.sort_custom(
+			func(a, b):
+				var left = ((a.global_position - point) * Vector3(1, 0, 1)).length_squared()
+				var right = ((b.global_position - point) * Vector3(1, 0, 1)).length_squared()
+				if not is_equal_approx(left, right):
+					return left < right
+				return session.id_for(a).naturalnocasecmp_to(session.id_for(b)) < 0
+		)
+	for member in ordered:
+		if member.abilities == null:
+			continue
+		var ok = (
+			member.abilities.queue_or_trigger(ability_id, point, target)
+			if queue_append and member.abilities.has_method("queue_or_trigger")
+			else member.abilities.trigger(ability_id, point, target)
+		)
+		if ok:
+			return true
+	return false
+
+
+func _execute_refiner(units: Array, intent: Dictionary) -> bool:
+	var accepted = false
+	for member in units:
+		var refining = member.get_node_or_null("Refining")
+		if refining == null:
+			continue
+		match intent.op:
+			"set_batch_tier":
+				accepted = refining.set_batch_tier(intent.value) or accepted
+			"toggle_overpressure":
+				accepted = refining.toggle_overpressure() or accepted
+			"toggle_auto_cycle":
+				if refining.mode in ["bastion", "frontier"] and refining._is_operational():
+					refining.toggle_auto_cycle()
+					accepted = true
+			"abort_batch":
+				accepted = refining.abort_batch() or accepted
+			"set_target_tier":
+				accepted = refining.set_target_tier(intent.value) or accepted
+			"discharge_now":
+				var profile = load("res://source/match/economy/RefiningProfile.gd")
+				if (
+					refining.mode == "helix"
+					and refining._is_operational()
+					and (
+						profile.helix_yield_for_charge(
+							refining.charge_seconds, refining.helix_max_tier()
+						)
+						> 0
+					)
+				):
+					accepted = (refining.discharge_now() > 0) or accepted
+			"deploy":
+				accepted = refining.deploy() or accepted
+			"pack_up":
+				accepted = refining.pack_up() or accepted
+			"inject_fuel":
+				accepted = refining.inject_fuel() or accepted
+			"assemble_raider":
+				accepted = refining.assemble_raider() or accepted
+	return accepted
+
+
+func _execute_production_repeat(player, unit, intent: Dictionary) -> bool:
+	if (
+		unit == null
+		or unit.production_queue == null
+		or not unit.is_constructed()
+		or intent.role not in _factions.production_options(player.faction, unit.type)
+	):
+		return false
+	var enabled: bool = intent.get("enabled", true)
+	if unit.production_queue.has_method("set_auto_repeat"):
+		return unit.production_queue.set_auto_repeat(intent.role, enabled)
+	var roles: Array = unit.production_queue.auto_repeat_roles
+	if enabled:
+		if intent.role not in roles:
+			roles.append(intent.role)
+	else:
+		roles.erase(intent.role)
 	return true
 
 

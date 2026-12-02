@@ -407,6 +407,12 @@ class Units:
 			"attack_range": 9.0,
 			"attack_domains": [Navigation.Domain.TERRAIN],
 		},
+		"res://source/match/units/SkyhookDropship.tscn":
+		{
+			"sight_range": 11.0,
+			"hp": 110,
+			"hp_max": 110,
+		},
 		"res://source/match/units/Tank.tscn":
 		{
 			"sight_range": 11.0,

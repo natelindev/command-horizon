@@ -63,6 +63,22 @@ func _add_btn(id: String, label: String, tip: String, handler: Callable):
 	_buttons[id] = btn
 
 
+func _send_op(op: String, value = null, fallback: Callable = Callable()):
+	if not is_instance_valid(unit):
+		return
+	var gate = load("res://source/match/network/NetworkGate.gd")
+	if gate.session_for(unit) != null or gate.recorder_for(unit) != null:
+		var unit_id = gate.id_for(unit)
+		if not unit_id.is_empty():
+			var intent = {"kind": "refiner_config", "unit_ids": [unit_id], "op": op}
+			if value != null:
+				intent.value = value
+			gate.intercept(unit, intent)
+		return
+	if fallback.is_valid():
+		fallback.call()
+
+
 func _build_buttons():
 	match _refining.mode:
 		"bastion":
@@ -70,37 +86,47 @@ func _build_buttons():
 				"standard",
 				tr("Small 30→12"),
 				tr("Standard Smelter batch: 30 Raw -> 12 Refined in 15 s."),
-				func(): _refining.set_batch_tier("standard")
+				func():
+					_send_op(
+						"set_batch_tier", "standard", func(): _refining.set_batch_tier("standard")
+					)
 			)
 			_add_btn(
 				"heavy",
 				tr("Heavy 60→30"),
 				tr("Heavy Smelter batch: 60 Raw -> 30 Refined in 30 s (+25% efficiency)."),
-				func(): _refining.set_batch_tier("heavy")
+				func():
+					_send_op("set_batch_tier", "heavy", func(): _refining.set_batch_tier("heavy"))
 			)
 			_add_btn(
 				"super_heavy",
 				tr("Super 100→60"),
 				tr("Requires Pressurized Blast Furnaces: 100 Raw -> 60 Refined in 42 s."),
-				func(): _refining.set_batch_tier("super_heavy")
+				func():
+					_send_op(
+						"set_batch_tier",
+						"super_heavy",
+						func(): _refining.set_batch_tier("super_heavy")
+					)
 			)
 			_add_btn(
 				"overpressure",
 				tr("Overpressure"),
 				tr("+30% smelting speed for +4 Power (15 s cooldown after batch)."),
-				func(): _refining.toggle_overpressure()
+				func():
+					_send_op("toggle_overpressure", null, func(): _refining.toggle_overpressure())
 			)
 			_add_btn(
 				"auto",
 				tr("Auto-Cycle"),
 				tr("Automatically begin the next batch when smelting completes."),
-				func(): _refining.toggle_auto_cycle()
+				func(): _send_op("toggle_auto_cycle", null, func(): _refining.toggle_auto_cycle())
 			)
 			_add_btn(
 				"abort",
 				tr("Abort Dump"),
 				tr("Cancel active batch and recover partial Raw (50%, or 80% Pressurized)."),
-				func(): _refining.abort_batch()
+				func(): _send_op("abort_batch", null, func(): _refining.abort_batch())
 			)
 		"helix":
 			for tier in [1, 2, 3, 4]:
@@ -113,13 +139,14 @@ func _build_buttons():
 					"t%d" % tier,
 					tr("Auto T%d") % tier,
 					tip,
-					func(): _refining.set_target_tier(tier)
+					func():
+						_send_op("set_target_tier", tier, func(): _refining.set_target_tier(tier))
 				)
 			_add_btn(
 				"discharge",
 				tr("Discharge Now"),
 				tr("Immediately bank accrued Refined Cores at the current resonance tier."),
-				func(): _refining.discharge_now()
+				func(): _send_op("discharge_now", null, func(): _refining.discharge_now())
 			)
 		"frontier":
 			_add_btn(
@@ -128,13 +155,13 @@ func _build_buttons():
 				tr(
 					"Park Crack-Rig (1.5 s) and distill 24 Raw -> 12 Refined (+40% faster in Hot Zones)."
 				),
-				func(): _refining.deploy()
+				func(): _send_op("deploy", null, func(): _refining.deploy())
 			)
 			_add_btn(
 				"pack",
 				tr("Pack Up"),
 				tr("Abort active distillation (50% Raw refund) and restore mobility."),
-				func(): _refining.pack_up()
+				func(): _send_op("pack_up", null, func(): _refining.pack_up())
 			)
 			_add_btn(
 				"fuel",
@@ -142,7 +169,7 @@ func _build_buttons():
 				tr(
 					"Requires Total Battlefield Alchemy: spend 12 Refined to boost nearby vehicles +25% for 15 s."
 				),
-				func(): _refining.inject_fuel()
+				func(): _send_op("inject_fuel", null, func(): _refining.inject_fuel())
 			)
 			_add_btn(
 				"assemble",
@@ -150,7 +177,7 @@ func _build_buttons():
 				tr(
 					"Requires Salvage War Machine: assemble an Outrider on-site (16 Raw / 12 Refined)."
 				),
-				func(): _refining.assemble_raider()
+				func(): _send_op("assemble_raider", null, func(): _refining.assemble_raider())
 			)
 
 

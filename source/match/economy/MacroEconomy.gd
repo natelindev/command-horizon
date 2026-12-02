@@ -2,6 +2,10 @@ extends RefCounted
 
 
 ## Player-directed macro effects; active targets are persisted by the snapshot.
+const MOBILIZATION_LOGISTICS_COST = 10.0
+const FORTIFY_LOGISTICS_COST = 10.0
+
+
 static func definitions(faction: String) -> Array:
 	if faction == "bastion":
 		return [
@@ -19,7 +23,17 @@ static func definitions(faction: String) -> Array:
 				"range": 1000.0,
 				"radius": 8.0,
 				"duration": 30.0,
-			}
+			},
+			{
+				"id": "fortify_grid",
+				"name": "Fortify Grid",
+				"key": "W",
+				"description":
+				"Spend 10 Logistics to repair damaged friendly structures and reinforce armor.",
+				"target_type": "instant",
+				"cooldown": 45.0,
+				"duration": 15.0,
+			},
 		]
 	if faction == "helix":
 		return [
@@ -35,11 +49,45 @@ static func definitions(faction: String) -> Array:
 				"duration": 25.0,
 			}
 		]
+	if faction == "frontier":
+		return [
+			{
+				"id": "wasteland_mobilization",
+				"name": "Wasteland Mobilization",
+				"key": "Q",
+				"description":
+				"Spend 10 Logistics to accelerate all friendly production facilities by 40% for 20 seconds.",
+				"target_type": "instant",
+				"cooldown": 30.0,
+				"duration": 20.0,
+			}
+		]
 	return []
 
 
 static func execute(unit, ability, point: Vector3, target) -> bool:
 	var player = unit.player
+	if ability.id == "wasteland_mobilization":
+		if player.logistics < MOBILIZATION_LOGISTICS_COST:
+			return false
+		player.logistics -= MOBILIZATION_LOGISTICS_COST
+		for structure in player.live_units():
+			if valid_facility(player, structure):
+				player.production_boosts = player.production_boosts.filter(
+					func(boost): return boost.target.get_ref() != structure
+				)
+				player.production_boosts.append({"target": weakref(structure), "left": 20.0})
+		player.emit_changed()
+		return true
+	if ability.id == "fortify_grid":
+		if player.logistics < FORTIFY_LOGISTICS_COST:
+			return false
+		player.logistics -= FORTIFY_LOGISTICS_COST
+		for structure in player.live_units():
+			if structure.has_method("is_constructed") and structure.is_constructed() and structure.hp < structure.hp_max:
+				structure.hp = minf(structure.hp_max, structure.hp + structure.hp_max * 0.2)
+		player.emit_changed()
+		return true
 	if ability.id == "flux_resonance":
 		if (
 			not valid_facility(player, target)

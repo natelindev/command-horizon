@@ -4,7 +4,7 @@ extends RefCounted
 const Campaigns = preload("res://source/match/campaign/CampaignCatalog.gd")
 const Values = preload("res://source/match/saves/SaveValue.gd")
 # Saves from any other version are rejected; there is no migration.
-const VERSION = 23
+const VERSION = 24
 const Benchmark = preload("res://source/match/saves/BenchmarkState.gd")
 const ACTION_FIELDS = {
 	"EngineeringAction":
@@ -59,6 +59,7 @@ const ACTION_FIELDS = {
 	"AirReturn": [],
 	"AirIdle": ["_scan_left"],
 	"DroneDive": ["diving", "_velocity", "_aim_point", "force_attack"],
+	"CastMoveAction": ["ability_id", "target_point", "target_unit_id"],
 }
 const ACTION_REFERENCES = ["_target_unit", "_resource_unit", "_cc_unit", "_target", "_escort"]
 const ACTION_CHILDREN = ["_shot", "_sub_action"]
@@ -78,7 +79,7 @@ func capture(game, at_fixed_boundary = false):
 	var presentation = game.get_node_or_null("BattlePresentation")
 	if presentation != null:
 		presentation.end_collapse()
-	if not game.settings.skirmish or game.settings.players.size() not in [2, 4] or game.finished:
+	if not game.settings.skirmish or game.settings.players.size() not in [2, 3, 4] or game.finished:
 		return _fail("Only active skirmishes and supported operations can be saved.")
 	var maps = game.get_node("/root/Constants").Match.MAPS.keys()
 	for operation in Campaigns.operations().values():
@@ -97,7 +98,9 @@ func capture(game, at_fixed_boundary = false):
 	if game.battlefield_events != null:
 		game.battlefield_events.flush()
 	var players = game.get_node("Players").get_children().filter(func(p): return "faction" in p)
-	var units = game.get_tree().get_nodes_in_group("units").filter(_live)
+	var units = game.get_tree().get_nodes_in_group("units").filter(
+		func(u): return _live(u) and not u.is_in_group("campaign_bosses")
+	)
 	var deposits = game.get_tree().get_nodes_in_group("resource_units").filter(_live)
 	if units.size() > 140 * players.size() or deposits.size() > 512:
 		return _fail("Match exceeds the supported save population or resource limit.")
@@ -196,6 +199,8 @@ func capture(game, at_fixed_boundary = false):
 			if "refining_manager" in game and game.refining_manager != null
 			else {}
 		),
+		"hero_beacons": _capture_hero_beacons(game),
+		"campaign_scenario": _capture_campaign_scenario(game),
 	}
 	if not obstacles.is_empty():
 		result.obstacles = []
@@ -242,7 +247,11 @@ func capture(game, at_fixed_boundary = false):
 				)
 			}
 		)
-	if settings.mission_id == "command_horizon":
+	var has_scenario: bool = "campaign_scenario" in game and is_instance_valid(game.campaign_scenario)
+	if has_scenario:
+		if game.map.has_method("capture_state"):
+			result.mission = game.map.capture_state(_reference)
+	elif settings.mission_id == "command_horizon":
 		result.mission = _properties(
 			game,
 			[
@@ -325,7 +334,7 @@ func capture(game, at_fixed_boundary = false):
 		result.mission.relays = game.map.capture_state(_reference).relays
 	elif game.map.has_method("capture_state"):
 		result.mission = game.map.capture_state(_reference)
-	if Campaigns.is_story(settings.mission_id):
+	if Campaigns.is_story(settings.mission_id) and not has_scenario:
 		result.mission = game.capture_operation(_reference)
 	if "points_of_interest" in game.map:
 		result.mission.points_of_interest = game.map.points_of_interest.map(
@@ -467,7 +476,11 @@ func _unit(unit):
 		)
 	if "production_queue" in unit and unit.production_queue != null:
 		var queue = unit.production_queue
-		result.production = {"jobs": [], "assembly_state": queue.capture_assembly_state()}
+		result.production = {
+			"jobs": [],
+			"assembly_state": queue.capture_assembly_state(),
+			"auto_repeat_roles": queue.auto_repeat_roles.duplicate()
+		}
 		for job in queue.get_elements():
 			var item = _properties(
 				job,
@@ -631,6 +644,32 @@ func _live(object):
 		and not object.is_queued_for_deletion()
 		and _game.is_ancestor_of(object)
 	)
+
+
+func _capture_hero_beacons(game) -> Array:
+	if game.has_method("capture_hero_beacons"):
+		return game.capture_hero_beacons(_reference)
+	if "hero_beacons" in game:
+		if game.hero_beacons is Object and game.hero_beacons.has_method("capture_state"):
+			return game.hero_beacons.capture_state(_reference)
+		if game.hero_beacons is Array:
+			return game.hero_beacons.duplicate(true)
+	return []
+
+
+func _capture_campaign_scenario(game) -> Dictionary:
+	if game.has_method("capture_campaign_scenario"):
+		return game.capture_campaign_scenario(_reference)
+	if "campaign_scenario" in game:
+		if (
+			game.campaign_scenario != null
+			and game.campaign_scenario is Object
+			and game.campaign_scenario.has_method("capture_state")
+		):
+			return game.campaign_scenario.capture_state(_reference)
+		if game.campaign_scenario is Dictionary:
+			return game.campaign_scenario.duplicate(true)
+	return {}
 
 
 func _fail(message):

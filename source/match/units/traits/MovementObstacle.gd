@@ -42,12 +42,20 @@ func _ready():
 			for point in footprint:
 				outline.append(Vector3(point.x, 0, point.y))
 		vertices = outline
+	if _match == null:
+		return
 	if _match.navigation == null:
 		await _match.ready
 	await _match.navigation.wait_until_synchronized(domain)
+	if footprint.is_empty():
+		var origin := global_position
+		top_level = true
+		global_transform = Transform3D(Basis.IDENTITY, origin)
 	set_navigation_map(_match.navigation.get_navigation_map_rid_by_domain(domain))
 	if align_to_navigation:
 		_align_unit_position_to_navigation()
+	if footprint.is_empty():
+		global_transform = Transform3D(Basis.IDENTITY, _unit.global_position)
 	_affect_navigation_if_needed()
 	if not footprint.is_empty():
 		_setup_polygon_avoidance()

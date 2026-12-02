@@ -6,12 +6,15 @@ extends RefCounted
 const EASY = 0
 const NORMAL = 1
 const HARD = 2
-const NAMES = ["Easy", "Normal", "Hard"]
-const TAGS = ["Easy AI", "Normal AI", "Hard AI"]
+const BRUTAL = 3
+const NAMES = ["Easy", "Normal", "Hard", "Brutal"]
+const TAGS = ["Easy AI", "Normal AI", "Hard AI", "Brutal AI"]
+const PERSONALITIES = ["bulwark", "blitzkrieg", "sky_marshal", "spec_ops"]
 const DESCRIPTIONS = [
 	"Builds slowly, attacks late with small groups and seldom retreats or uses abilities.",
 	"Steady economy, regular attack waves, field repairs and faction abilities.",
 	"More engineers, additional factories, early coordinated waves and disciplined retreats.",
+	"Relentless tactical pressure with rapid micro and multi-front attacks. Zero map-hack.",
 ]
 const FULL_RESEARCH = [
 	"weapons_1",
@@ -94,13 +97,31 @@ const PROFILES = [
 		"defense_responders": 8,
 		"signatures": true,
 	},
+	{
+		"decision_interval": 0.4,
+		"first_wave": 45.0,
+		"wave_interval": 22.0,
+		"task_groups": 4,
+		"workers": 12,
+		"timing_scale": 0.9,
+		"assault_limit": 0,
+		"army_limit": 0,
+		"army_start": 0,
+		"army_ramp": 1.0,
+		"extra_factories": 3,
+		"research": FULL_RESEARCH,
+		"research_guards": 3,
+		"retreat_health": 0.45,
+		"defense_responders": 10,
+		"signatures": true,
+	},
 ]
 # Additional factories follow the paid opening production cycle.
 const EXTRA_FACTORY_TIME = 210.0
 
 
 static func clamp_level(level):
-	return clampi(int(level), EASY, HARD)
+	return clampi(int(level), EASY, BRUTAL)
 
 
 static func of(level):

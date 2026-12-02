@@ -1,6 +1,11 @@
 extends RefCounted
 
-const Factions = preload("res://source/match/FactionCatalog.gd")
+const TACTICAL_LABELS = {
+	"SupplyTruck": "Supply truck",
+	"CommandCenter": "Headquarters",
+	"Barracks": "Barracks",
+	"VehicleFactory": "Vehicle factory",
+}
 
 const COUNTERS = {
 	"Infantry":
@@ -162,15 +167,16 @@ static func counters_for(role: String) -> Array:
 	return countered_by(role)
 
 
-static func _title(target_role: String, faction: String) -> String:
+static func _tactical_label(target_role: String) -> String:
 	if target_role.is_empty():
 		return ""
-	if faction.is_empty():
-		return Factions.title("bastion", target_role)
-	return Factions.title(faction, target_role)
+	var label := role_label(target_role)
+	if not label.is_empty():
+		return label
+	return TACTICAL_LABELS.get(target_role, target_role)
 
 
-static func format_tooltip(role: String, faction: String = "") -> String:
+static func format_tooltip(role: String, _faction: String = "") -> String:
 	if not COUNTERS.has(role):
 		return ""
 	var entry = COUNTERS[role]
@@ -178,15 +184,15 @@ static func format_tooltip(role: String, faction: String = "") -> String:
 	var weak: Array = entry.get("countered_by", [])
 	var lines = PackedStringArray()
 	if not strong.is_empty():
-		var names = strong.map(func(r): return TranslationServer.translate(_title(r, faction)))
+		var names = strong.map(func(r): return TranslationServer.translate(_tactical_label(r)))
 		lines.append(TranslationServer.translate("Strong vs: %s") % ", ".join(names))
 	if not weak.is_empty():
-		var names = weak.map(func(r): return TranslationServer.translate(_title(r, faction)))
+		var names = weak.map(func(r): return TranslationServer.translate(_tactical_label(r)))
 		lines.append(TranslationServer.translate("Countered by: %s") % ", ".join(names))
 	return "\n".join(lines)
 
 
-static func format_facts(role: String, faction: String = "") -> Array:
+static func format_facts(role: String, _faction: String = "") -> Array:
 	if not COUNTERS.has(role):
 		return []
 	var entry = COUNTERS[role]
@@ -196,10 +202,10 @@ static func format_facts(role: String, faction: String = "") -> Array:
 		facts.append(TranslationServer.translate("Role: %s") % TranslationServer.translate(label))
 	var strong: Array = entry.get("strong_against", [])
 	if not strong.is_empty():
-		var names = strong.map(func(r): return TranslationServer.translate(_title(r, faction)))
+		var names = strong.map(func(r): return TranslationServer.translate(_tactical_label(r)))
 		facts.append(TranslationServer.translate("Strong vs: %s") % ", ".join(names))
 	var weak: Array = entry.get("countered_by", [])
 	if not weak.is_empty():
-		var names = weak.map(func(r): return TranslationServer.translate(_title(r, faction)))
+		var names = weak.map(func(r): return TranslationServer.translate(_tactical_label(r)))
 		facts.append(TranslationServer.translate("Countered by: %s") % ", ".join(names))
 	return facts

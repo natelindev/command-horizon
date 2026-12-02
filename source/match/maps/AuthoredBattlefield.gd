@@ -10,7 +10,6 @@ const TerrainModel = preload("res://source/match/maps/terrain/TerrainModel.gd")
 const TerrainMesh = preload("res://source/match/maps/terrain/TerrainMesh.gd")
 const Palettes = preload("res://source/match/maps/terrain/BiomePalettes.gd")
 const RESOURCE_A = preload("res://source/match/units/non-player/ResourceA.tscn")
-const RESOURCE_B = preload("res://source/match/units/non-player/ResourceB.tscn")
 const GROUND_SHADER = preload("res://source/shaders/3d/authored_terrain.gdshader")
 const WaterSurface = preload("res://source/match/maps/terrain/WaterSurface.gd")
 const WATER_SHADER = preload("res://source/shaders/3d/authored_water.gdshader")
@@ -267,18 +266,12 @@ func _fields() -> Array:
 
 
 func _place_fields():
-	var game = find_parent("Match")
-	var raw_only = game == null or (game.settings.skirmish and game.settings.mission_id.is_empty())
 	for field in _fields():
 		var stocks = field_stocks()[field.kind]
 		var points = field_points(field.site, field.centre)
-		var count = 6 if raw_only else points.size()
-		for index in count:
-			var electronics = not raw_only and index >= MATERIAL_PILES
-			var deposit = (RESOURCE_B if electronics else RESOURCE_A).instantiate()
-			deposit.set(
-				"resource_b" if electronics else "resource_a", stocks[1 if electronics else 0]
-			)
+		for index in 6:
+			var deposit = RESOURCE_A.instantiate()
+			deposit.resource_a = stocks[0]
 			deposit.position = ground_point(points[index])
 			deposit.harvest_origin = ground_point(field.centre)
 			$Resources.add_child(deposit)

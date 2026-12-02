@@ -16,6 +16,7 @@ const PORTRAIT_SIZE = 42.0
 var _compact = false
 var _icon_size = 64.0
 var _badge: Label
+var _hero_star: Label
 var _body: HBoxContainer
 var _portrait: TextureRect
 var _title: Label
@@ -30,11 +31,11 @@ func _init():
 	margins.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	margins.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	for side in ["left", "top", "right", "bottom"]:
-		margins.add_theme_constant_override("margin_" + side, 6)
+		margins.add_theme_constant_override("margin_" + side, 5)
 	add_child(margins, false, Node.INTERNAL_MODE_FRONT)
 	_body = HBoxContainer.new()
 	_body.minimum_size_changed.connect(_fit_contents)
-	_body.add_theme_constant_override("separation", 7)
+	_body.add_theme_constant_override("separation", 6)
 	_body.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	margins.add_child(_body)
 	var socket = PanelContainer.new()
@@ -49,21 +50,33 @@ func _init():
 	_portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	_portrait.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	socket.add_child(_portrait)
+	_hero_star = Label.new()
+	_hero_star.name = "HeroStar"
+	_hero_star.text = "★"
+	_hero_star.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hero_star.add_theme_font_size_override("font_size", 12)
+	_hero_star.add_theme_color_override("font_color", Color("ffd45a"))
+	_hero_star.add_theme_constant_override("outline_size", 3)
+	_hero_star.add_theme_color_override("font_outline_color", Color("070a0c"))
+	_hero_star.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	_hero_star.vertical_alignment = VERTICAL_ALIGNMENT_TOP
+	_hero_star.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT)
+	_hero_star.visible = false
+	socket.add_child(_hero_star)
 	var column = VBoxContainer.new()
 	column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	column.alignment = BoxContainer.ALIGNMENT_CENTER
-	column.add_theme_constant_override("separation", 2)
+	column.add_theme_constant_override("separation", 1)
 	column.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_body.add_child(column)
 	_title = Label.new()
 	_title.name = "Title"
 	_title.add_theme_font_override("font", BattleTheme.display_font())
-	_title.add_theme_font_size_override("font_size", 14)
+	_title.add_theme_font_size_override("font_size", 13)
 	_title.add_theme_constant_override("line_spacing", -3)
-	# Stable one-line names keep full mixed rosters inside the console. The full
-	# name and description remain available in the tooltip at narrow UI sizes.
+	_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_title.max_lines_visible = 1
+	_title.max_lines_visible = 2
 	_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	column.add_child(_title)
 	var price = HBoxContainer.new()
@@ -75,13 +88,18 @@ func _init():
 	_electronics = _price(price, ELECTRONICS_ICON, ELECTRONICS_TINT)
 
 
+func set_hero_star(enabled: bool) -> void:
+	if is_instance_valid(_hero_star):
+		_hero_star.visible = enabled
+
+
 func _fit_contents():
 	if _compact:
 		custom_minimum_size = Vector2.ONE * _icon_size
 		return
 	# Button does not derive its minimum from the internal caption/price controls.
 	# Include their wrapped height so two-line names cannot push prices off the tile.
-	custom_minimum_size = Vector2(112, 56).max(_body.get_combined_minimum_size() + Vector2(12, 12))
+	custom_minimum_size = Vector2(104, 52).max(_body.get_combined_minimum_size() + Vector2(10, 10))
 
 
 ## Picture-only console key. Names, costs and rules remain in its tooltip.

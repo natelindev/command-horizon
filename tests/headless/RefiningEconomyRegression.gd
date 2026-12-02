@@ -335,10 +335,14 @@ func _test_snapshot_roundtrip():
 		saved != null and snapshot.error.is_empty(), "Snapshot capture failed: " + snapshot.error
 	)
 	if saved != null:
-		_check(saved.snapshot_version == 23, "Snapshot version must be 23")
+		_check(
+			saved.snapshot_version == snapshot.VERSION,
+			"Snapshot version must be %d" % snapshot.VERSION
+		)
 		var schema = load("res://source/match/saves/SnapshotSchema.gd").new()
 		_check(
-			schema.validate(saved), "Snapshot schema rejected v23 refining save: " + schema.error
+			schema.validate(saved),
+			"Snapshot schema rejected v%d refining save: " % snapshot.VERSION + schema.error
 		)
 		game.queue_free()
 		await _frames(5)

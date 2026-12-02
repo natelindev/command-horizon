@@ -1,6 +1,25 @@
 # gdlint: disable=class-variable-name
 extends RefCounted
 
+const MISSION_MAPS = {
+	"supply_line": "res://source/match/maps/battlefields/DesertFrontierMap.tscn",
+	"first_orders": "res://source/match/maps/battlefields/RedrockDivideMap.tscn",
+	"split_signal": "res://source/match/maps/battlefields/AlpineRelayMap.tscn",
+	"bastion_cinder_ford": "res://source/match/maps/battlefields/SaltwindBasinMap.tscn",
+	"broken_foundry": "res://source/match/maps/battlefields/EmberworksMap.tscn",
+	"command_horizon": "res://source/match/maps/battlefields/FrostboundCrownMap.tscn",
+	"helix_quiet_streets": "res://source/match/maps/battlefields/CoastalFoundryMap.tscn",
+	"helix_the_gate": "res://source/match/maps/battlefields/GlacierNarrowsMap.tscn",
+	"helix_cinder_ford": "res://source/match/maps/battlefields/SunkenExchangeMap.tscn",
+	"helix_pruning": "res://source/match/maps/battlefields/PinebreakValleyMap.tscn",
+	"helix_severance": "res://source/match/maps/battlefields/RailspireJunctionMap.tscn",
+	"frontier_drainage": "res://source/match/maps/battlefields/CopperBadlandsMap.tscn",
+	"frontier_cinder_ford": "res://source/match/maps/battlefields/ShatteredOasisMap.tscn",
+	"frontier_salvage": "res://source/match/maps/battlefields/FourRiversMap.tscn",
+	"frontier_wren": "res://source/match/maps/battlefields/VerdantCommonsMap.tscn",
+	"frontier_the_coalition": "res://source/match/maps/battlefields/CinderRingMap.tscn",
+}
+
 const LEGACY = {
 	"command_horizon":
 	{
@@ -12,9 +31,9 @@ const LEGACY = {
 		"summary_zh": "在子午尖塔，埃吉斯终于找到尼克斯。要让她承担责任，就必须保护控制系统，先释放被困在下方的人。",
 		"title": "Command Horizon",
 		"number": "06",
-		"scene": "res://source/match/campaign/CommandHorizon.tscn",
-		"map": "res://source/match/maps/CommandHorizonMap.tscn",
-		"size": Vector2(184, 132)
+		"scene": "res://source/match/Skirmish.tscn",
+		"map": "res://source/match/maps/battlefields/FrostboundCrownMap.tscn",
+		"size": Vector2(224, 224)
 	},
 	"broken_foundry":
 	{
@@ -26,9 +45,9 @@ const LEGACY = {
 		"summary_zh": "尼克斯留下的工程标记把埃吉斯引入铸造厂。闸门合拢时，凯里根仍坚守着保护他后背的承诺。",
 		"title": "Broken Foundry",
 		"number": "05",
-		"scene": "res://source/match/campaign/BrokenFoundry.tscn",
-		"map": "res://source/match/maps/BrokenFoundryMap.tscn",
-		"size": Vector2(160, 116)
+		"scene": "res://source/match/Skirmish.tscn",
+		"map": "res://source/match/maps/battlefields/EmberworksMap.tscn",
+		"size": Vector2(192, 160)
 	},
 	"supply_line":
 	{
@@ -39,10 +58,10 @@ const LEGACY = {
 		),
 		"summary_zh": "埃吉斯带领救援车队离开子午城。一段截获的声音，让他再次想起弟弟失踪的那一夜。",
 		"title": "Supply Line",
-		"number": "02",
-		"scene": "res://source/match/campaign/SupplyLine.tscn",
-		"map": "res://source/match/maps/SupplyLineMap.tscn",
-		"size": Vector2(192, 128)
+		"number": "01",
+		"scene": "res://source/match/Skirmish.tscn",
+		"map": "res://source/match/maps/battlefields/DesertFrontierMap.tscn",
+		"size": Vector2(192, 144)
 	},
 	"first_orders":
 	{
@@ -53,10 +72,10 @@ const LEGACY = {
 		),
 		"summary_zh": "沃斯训练新兵，埃吉斯则追踪尼克斯的信号。他身边的人需要一位指挥官，而不是伤亡名单上的又一个名字。",
 		"title": "First Orders",
-		"number": "01",
-		"scene": "res://source/match/campaign/FirstOrders.tscn",
-		"map": "res://source/match/maps/FirstOrdersMap.tscn",
-		"size": Vector2(80, 64)
+		"number": "02",
+		"scene": "res://source/match/Skirmish.tscn",
+		"map": "res://source/match/maps/battlefields/RedrockDivideMap.tscn",
+		"size": Vector2(192, 160)
 	},
 	"split_signal":
 	{
@@ -68,17 +87,17 @@ const LEGACY = {
 		"summary_zh": "山地中继站保存着伊莱亚斯最后的留言。埃吉斯和沃斯必须赶在螺旋抹除频道前找回它。",
 		"title": "Split Signal",
 		"number": "03",
-		"scene": "res://source/match/campaign/SplitSignal.tscn",
-		"map": "res://source/match/maps/SplitSignalMap.tscn",
-		"size": Vector2(108, 88)
+		"scene": "res://source/match/Skirmish.tscn",
+		"map": "res://source/match/maps/battlefields/AlpineRelayMap.tscn",
+		"size": Vector2(192, 160)
 	}
 }
 
 const ORDER = {
 	"bastion":
 	[
-		"first_orders",
 		"supply_line",
+		"first_orders",
 		"split_signal",
 		"bastion_cinder_ford",
 		"broken_foundry",
@@ -120,18 +139,38 @@ static func operations() -> Dictionary:
 	return cache.operations
 
 
+static func _map_size_for(map_path: String, fallback: Vector2 = Vector2(192, 160)) -> Vector2:
+	var rules = load("res://source/match/MatchConstants.gd")
+	if rules != null and rules.MAPS.has(map_path):
+		return Vector2(rules.MAPS[map_path].size)
+	var reg = load("res://source/match/maps/terrain/BattlefieldRegistry.gd")
+	if reg != null:
+		var layout: Dictionary = reg.layout(map_path)
+		if layout.has("size"):
+			var sz = layout.size
+			if sz is Vector2:
+				return sz
+			if sz is Array and sz.size() >= 2:
+				return Vector2(float(sz[0]), float(sz[1]))
+	return fallback
+
+
 static func _operations():
 	var result = LEGACY.duplicate(true)
 	for id in result:
 		result[id].faction = "bastion"
 		result[id].enemy = "helix"
 		result[id].act = int(result[id].number)
+		result[id].scene = "res://source/match/Skirmish.tscn"
+		if MISSION_MAPS.has(id):
+			result[id].map = MISSION_MAPS[id]
+		result[id].size = _map_size_for(result[id].map, result[id].size)
 	for id in stories():
 		var entry = stories()[id].duplicate(true)
 		entry.number = "%02d" % entry.act
-		entry.scene = "res://source/match/campaign/HeroOperation.tscn"
-		entry.map = "res://source/match/maps/HeroTheater.tscn"
-		entry.size = Vector2(168, 120)
+		entry.scene = "res://source/match/Skirmish.tscn"
+		entry.map = MISSION_MAPS.get(id, "res://source/match/maps/battlefields/DesertFrontierMap.tscn")
+		entry.size = _map_size_for(entry.map, Vector2(192, 160))
 		result[id] = entry
 	return result
 

@@ -36,6 +36,24 @@ const ORDER_KINDS = [
 	"scavenge",
 	"construct"
 ]
+const CMD_REFINER_CONFIG = "refiner_config"
+const CMD_BLACK_MARKET_FENCE = "black_market_fence"
+const CMD_WEAPON_MODE = "weapon_mode"
+const CMD_PRODUCTION_REPEAT = "production_repeat"
+const CMD_CAST_ABILITY = "ability"
+const REFINER_OPS = [
+	"set_batch_tier",
+	"toggle_overpressure",
+	"toggle_auto_cycle",
+	"abort_batch",
+	"set_target_tier",
+	"discharge_now",
+	"deploy",
+	"pack_up",
+	"inject_fuel",
+	"assemble_raider"
+]
+const WEAPON_MODES = ["precision", "interception"]
 const KINDS = [
 	"batch",
 	"order",
@@ -58,7 +76,11 @@ const KINDS = [
 	"revise_order",
 	"cancel_build",
 	"hire_mercenary",
-	"cancel_mercenary"
+	"cancel_mercenary",
+	"refiner_config",
+	"black_market_fence",
+	"weapon_mode",
+	"production_repeat"
 ]
 var error = ""
 var _remaining = MAX_ITEMS
@@ -160,8 +182,24 @@ static func identifier(value) -> bool:
 		value is String
 		and value.length() > 0
 		and value.length() <= 64
-		and value.replace("-", "_").is_valid_identifier()
+		and not value.begins_with(":")
+		and not value.ends_with(":")
+		and not "::" in value
+		and not value.begins_with("-")
+		and not value.ends_with("-")
+		and not "--" in value
+		and not "-:" in value
+		and not ":-" in value
+		and value.replace("-", "_").replace(":", "_").is_valid_identifier()
 	)
+
+
+static func entity_ref(value) -> bool:
+	return identifier(value) or (value is int and value >= 0 and value <= 1000000000)
+
+
+static func optional_target_ref(value) -> bool:
+	return entity_ref(value) or (value is int and value == -1)
 
 
 static func digest(bytes: PackedByteArray) -> String:
@@ -183,12 +221,24 @@ func valid_intent(intent) -> bool:
 		return _valid_batch(intent)
 	var allowed = [
 		"kind",
+		"player_id",
 		"units",
 		"unit",
+		"unit_id",
+		"unit_ids",
+		"building_id",
 		"target",
+		"target_id",
 		"point",
 		"role",
 		"id",
+		"ability_id",
+		"op",
+		"mode",
+		"enabled",
+		"group_sync",
+		"smart_subcast",
+		"queue_append",
 		"append",
 		"angle",
 		"index",
@@ -204,9 +254,30 @@ func valid_intent(intent) -> bool:
 			return false
 		if key in ["unit", "target"] and not identifier(intent[key]):
 			return false
+		if key in ["building_id", "unit_id"] and not entity_ref(intent[key]):
+			return false
+		if key == "target_id" and not optional_target_ref(intent[key]):
+			return false
+		if (
+			key == "player_id"
+			and not (intent[key] is int and intent[key] >= 0 and intent[key] <= 15)
+		):
+			return false
 		if (
 			key in ["role", "id", "direction", "order"]
 			and not (intent[key] is String and intent[key].length() <= 64)
+		):
+			return false
+		if (
+			key in ["op", "mode", "ability_id"]
+			and not (
+				intent[key] is String and intent[key].length() > 0 and intent[key].length() <= 64
+			)
+		):
+			return false
+		if (
+			key in ["enabled", "group_sync", "smart_subcast", "queue_append"]
+			and not intent[key] is bool
 		):
 			return false
 	if intent.has("point") and not valid_point(intent.point):
@@ -217,6 +288,15 @@ func valid_intent(intent) -> bool:
 			intent.units is Array
 			and intent.units.size() in range(1, 129)
 			and intent.units.all(identifier)
+		)
+	):
+		return false
+	if (
+		intent.has("unit_ids")
+		and not (
+			intent.unit_ids is Array
+			and intent.unit_ids.size() in range(1, 129)
+			and intent.unit_ids.all(entity_ref)
 		)
 	):
 		return false
@@ -284,8 +364,50 @@ func valid_intent(intent) -> bool:
 				or (intent.kind == "build" and not intent.has("point"))
 			):
 				return false
-		"ability", "research":
+		"ability":
+			var has_caster = (
+				intent.has("unit")
+				or intent.has("unit_id")
+				or intent.has("unit_ids")
+				or intent.has("units")
+			)
+			var ability_name = intent.get("ability_id", intent.get("id", ""))
+			if not has_caster or not (ability_name is String and not ability_name.is_empty()):
+				return false
+		"research":
 			if not intent.has("unit") or not intent.has("id"):
+				return false
+		"refiner_config":
+			if (
+				not (intent.has("unit_ids") or intent.has("units"))
+				or intent.get("op") not in REFINER_OPS
+			):
+				return false
+			if intent.op == "set_batch_tier":
+				if intent.get("value") not in ["standard", "heavy", "super_heavy"]:
+					return false
+			elif intent.op == "set_target_tier":
+				if not (intent.get("value") is int and intent.value >= 1 and intent.value <= 4):
+					return false
+			elif intent.op == "toggle_overpressure":
+				if intent.has("value") and intent.value != null and not intent.value is bool:
+					return false
+			elif intent.has("value") and intent.value != null:
+				return false
+		"black_market_fence":
+			pass
+		"weapon_mode":
+			if (
+				not (intent.has("unit_ids") or intent.has("units"))
+				or intent.get("mode") not in WEAPON_MODES
+			):
+				return false
+		"production_repeat":
+			if (
+				not (intent.has("building_id") or intent.has("unit"))
+				or not intent.has("role")
+				or not identifier(intent.role)
+			):
 				return false
 		"cancel_production", "cancel_research":
 			if (
@@ -330,7 +452,27 @@ func valid_intent(intent) -> bool:
 		"cancel_production": ["kind", "unit", "index"],
 		"research": ["kind", "unit", "id"],
 		"cancel_research": ["kind", "index"],
-		"ability": ["kind", "unit", "id", "point", "target"],
+		"ability":
+		[
+			"kind",
+			"player_id",
+			"unit",
+			"unit_id",
+			"unit_ids",
+			"units",
+			"id",
+			"ability_id",
+			"point",
+			"target",
+			"target_id",
+			"group_sync",
+			"smart_subcast",
+			"queue_append"
+		],
+		"refiner_config": ["kind", "player_id", "unit_ids", "units", "op", "value"],
+		"black_market_fence": ["kind", "player_id"],
+		"weapon_mode": ["kind", "player_id", "unit_ids", "units", "mode"],
+		"production_repeat": ["kind", "player_id", "building_id", "unit", "role", "enabled"],
 		"build": ["kind", "role", "point", "angle"],
 		"exchange": ["kind", "direction"],
 		"hire_aircraft": ["kind", "role"],
@@ -418,6 +560,6 @@ static func work_cost(intent: Dictionary) -> int:
 	if intent.get("kind") == "batch":
 		var total = 0
 		for entry in intent.intents:
-			total += maxi(1, entry.get("units", []).size())
+			total += maxi(1, maxi(entry.get("units", []).size(), entry.get("unit_ids", []).size()))
 		return total
-	return maxi(1, intent.get("units", []).size())
+	return maxi(1, maxi(intent.get("units", []).size(), intent.get("unit_ids", []).size()))

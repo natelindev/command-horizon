@@ -1,5 +1,6 @@
 extends Node3D
 
+const REPLAY_LATEST_DIR = "user://replays/latest"
 const Factions = preload("res://source/match/FactionCatalog.gd")
 const Players = preload("res://source/match/Players.gd")
 
@@ -35,6 +36,8 @@ var grenade_system = null
 var crowd_runtime = null
 var runtime_profiler = null
 var unit_state_store: RefCounted
+var hero_beacons: Array = []
+var replay_recorder = null
 
 var map:
 	set = _set_map,
@@ -125,7 +128,6 @@ func _ready():
 	MatchSignals.setup_and_spawn_unit.connect(_setup_and_spawn_unit)
 	# Facilities, landmarks and caches use the map's final (expanded) layout.
 	load("res://source/match/world/MapLandmarks.gd").populate(map)
-	load("res://source/match/maps/CampaignInteriors.gd").populate(map, settings.mission_id)
 	load("res://source/match/economy/LegacyHomeFields.gd").standardize(self)
 	_setup_subsystems_dependent_on_map()
 	if native_loader.runtime_enabled("--native-crowd-runtime"):
@@ -178,7 +180,28 @@ func _ready():
 		add_child(batches)
 	if DisplayServer.get_name() != "headless":
 		add_child(load("res://source/match/effects/ConstructionPrewarm.gd").new())
+	if get_node_or_null("Handlers/IdleWorkerHandler") == null:
+		var idle_handler = load("res://source/match/handlers/IdleWorkerHandler.gd").new()
+		idle_handler.name = "IdleWorkerHandler"
+		idle_handler.process_mode = Node.PROCESS_MODE_ALWAYS
+		var handlers_node = get_node_or_null("Handlers")
+		if handlers_node != null:
+			handlers_node.add_child(idle_handler)
+		else:
+			add_child(idle_handler)
 	MatchSignals.match_started.emit()
+	if (
+		settings.mission_id.is_empty()
+		and not has_meta("network_session")
+		and not has_meta("network_replica")
+	):
+		var recorder = load("res://source/match/network/LocalReplayRecorder.gd").new()
+		recorder.name = "LocalReplayRecorder"
+		recorder.game = self
+		recorder.latest_dir = REPLAY_LATEST_DIR
+		replay_recorder = recorder
+		set_meta("replay_recorder", recorder)
+		add_child(recorder)
 
 
 func invalidate_unit_registry():
@@ -242,8 +265,62 @@ func allocate_visual_seed():
 
 func _physics_process(delta):
 	simulation_time += delta
+	if not hero_beacons.is_empty():
+		for i in range(hero_beacons.size() - 1, -1, -1):
+			hero_beacons[i]["remaining_seconds"] = maxf(
+				0.0, float(hero_beacons[i].get("remaining_seconds", 0.0)) - delta
+			)
+			if float(hero_beacons[i]["remaining_seconds"]) <= 0.0:
+				hero_beacons.remove_at(i)
 	if crowd_runtime != null:
 		crowd_runtime.step(delta)
+
+
+func player_snapshot_id(player) -> String:
+	var players := get_cached_group("players")
+	var idx := players.find(player)
+	return "player-%d" % idx if idx >= 0 else ""
+
+
+func register_hero_beacon(hero) -> void:
+	if not is_instance_valid(hero) or hero.player == null:
+		return
+	var pid := player_snapshot_id(hero.player)
+	if pid.is_empty():
+		return
+	hero_beacons = hero_beacons.filter(func(b): return b.get("player_id", "") != pid)
+	hero_beacons.append(
+		{
+			"player_id": pid,
+			"faction": hero.player.faction,
+			"role": "Hero",
+			"saved_xp": float(hero.experience) * 0.5,
+			"remaining_seconds": 45.0,
+			"position": hero.global_position,
+		}
+	)
+
+
+func active_hero_beacon(player) -> Dictionary:
+	var pid := player_snapshot_id(player)
+	if pid.is_empty():
+		return {}
+	for b in hero_beacons:
+		if b.get("player_id", "") == pid and float(b.get("remaining_seconds", 0.0)) > 0.0:
+			return b
+	return {}
+
+
+func consume_hero_beacon(player) -> Dictionary:
+	var pid := player_snapshot_id(player)
+	if pid.is_empty():
+		return {}
+	for i in hero_beacons.size():
+		if hero_beacons[i].get("player_id", "") == pid:
+			var found: Dictionary = hero_beacons[i]
+			hero_beacons.remove_at(i)
+			return found
+	return {}
 
 
 func _unhandled_input(event):
@@ -341,6 +418,10 @@ func _create_players_from_settings():
 		player.difficulty = player_settings.difficulty
 		player.team = player_settings.team
 		player.spawn_index = player_settings.spawn_index
+		if "handicap" in player_settings:
+			player.handicap = clampf(float(player_settings.handicap), 0.75, 1.5)
+		if "personality" in player_settings:
+			player.personality = str(player_settings.personality)
 		player.set_meta("skirmish", settings.skirmish)
 		if player_settings.spawn_index_offset > 0:
 			for _i in range(player_settings.spawn_index_offset):
@@ -368,7 +449,9 @@ func _setup_player_units():
 		# Runways keep the heading their layout chose for room and approach.
 		for unit in player.get_children():
 			if unit is Structure and not unit.is_in_group("footprinted_structures"):
-				unit.global_rotation.y = PI
+				var basis = Basis.from_euler(Vector3(0.0, PI, 0.0))
+				basis = Basis.from_euler(basis.get_euler())
+				unit.global_transform = Transform3D(basis, unit.global_position)
 
 
 func _spawn_player_units(player, spawn_transform):
@@ -386,7 +469,11 @@ func _spawn_player_units(player, spawn_transform):
 
 func _setup_and_spawn_unit(unit, a_transform, player, mark_structure_under_construction = true):
 	Factions.prepare_model(unit, player.faction)
-	unit.global_transform = a_transform
+	if restoring:
+		unit.global_transform = a_transform
+	else:
+		var euler = a_transform.basis.get_euler()
+		unit.global_transform = Transform3D(Basis.from_euler(euler), a_transform.origin)
 	if unit is Structure and mark_structure_under_construction:
 		unit.mark_as_under_construction()
 	_setup_unit_groups(unit, player)

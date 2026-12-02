@@ -256,10 +256,12 @@ func _update_mass_contacts(delta: float):
 					other.receive_damage(_unit, 1000000.0, other.global_position, {"kind": "crush"})
 			continue
 		var side = Vector3(-direction.z, 0, direction.x)
-		if (
-			offset.dot(side) < 0
-			or (is_zero_approx(offset.dot(side)) and other.get_instance_id() % 2 == 0)
-		):
+		var other_tie: int = (
+			int(other.get_meta("visual_seed"))
+			if other.has_meta("visual_seed")
+			else other.get_index()
+		)
+		if offset.dot(side) < 0 or (is_zero_approx(offset.dot(side)) and other_tie % 2 == 0):
 			side = -side
 		var remaining = movement._ground_motion_budget(delta)
 		var step = minf(minf(1.8 * delta, .06), remaining)
@@ -749,6 +751,12 @@ func set_ghosted(value):
 	# _navigation_position, so they do not need RVO static-obstacle repulsion
 	# pushing them away from the very drop-off or deposit they are contacting.
 	avoidance_mask = 0 if value else Constants.Match.Navigation.AVOIDANCE_UNITS
+	if (
+		is_instance_valid(_match)
+		and _match.navigation != null
+		and _match.navigation.has_method("mark_avoidance_order_dirty")
+	):
+		_match.navigation.mark_avoidance_order_dirty()
 	_native_refresh_facts()
 
 
@@ -756,7 +764,10 @@ func _abilities_prevent_movement() -> bool:
 	return (
 		is_instance_valid(_unit)
 		and _unit.abilities != null
-		and _unit.abilities.is_active("siege_anchor")
+		and (
+			_unit.abilities.is_active("siege_anchor")
+			or _unit.abilities.is_active("mortar_mode")
+		)
 	)
 
 
@@ -882,7 +893,12 @@ func _update_passive_movement_tracking(safe_velocity):
 
 
 func _on_velocity_computed(safe_velocity: Vector3):
-	if not _synchronized or get_tree().paused or _unit.has_meta("garrison_host"):
+	if (
+		not _synchronized
+		or not can_process()
+		or get_tree().paused
+		or _unit.has_meta("garrison_host")
+	):
 		return
 	if _abilities_prevent_movement():
 		velocity = Vector3.ZERO

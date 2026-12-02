@@ -260,6 +260,7 @@ func _build_ui():
 		_map_list.add_item(
 			tr(entry[1]) + " · " + (tr("%d players") % Constants.Match.MAPS[entry[0]].players)
 		)
+	_scan_workshop_maps()
 	_map_list.item_selected.connect(_on_map_list_item_selected)
 	var next_map = _step_button(map_row, "›", "Next", func(): _step_map(1))
 	next_map.tooltip_text = tr("Next")
@@ -552,16 +553,59 @@ func _update_summary():
 		)
 
 
+func _scan_workshop_maps() -> Array:
+	var found: Array = []
+	var dir_path := "user://scenarios"
+	var dir := DirAccess.open(dir_path)
+	if dir == null:
+		return found
+	dir.list_dir_begin()
+	var file_name := dir.get_next()
+	while not file_name.is_empty():
+		if not dir.current_is_dir() and file_name.ends_with(".rtsmap"):
+			var full := dir_path + "/" + file_name
+			var text := FileAccess.get_file_as_string(full)
+			var json := JSON.new()
+			if json.parse(text) == OK and json.data is Dictionary and not json.data.is_empty():
+				var parsed: Dictionary = json.data
+				found.append({"path": full, "data": parsed})
+				if _map_list != null and full not in _map_paths:
+					var title := str(parsed.get("title", parsed.get("name", file_name.get_basename())))
+					_map_paths.append(full)
+					_map_list.add_item(title + " · Workshop")
+		file_name = dir.get_next()
+	dir.list_dir_end()
+	return found
+
+
+func _can_start_match() -> bool:
+	if _slots.size() < 2:
+		return false
+	var distinct_teams := {}
+	var ffa_count := 0
+	for slot in _slots:
+		var t: int = int(slot.get("team", -1))
+		if t < 0:
+			ffa_count += 1
+		else:
+			distinct_teams[t] = true
+	return (distinct_teams.size() + ffa_count) >= 2
+
+
 func _on_map_list_item_selected(index):
-	_preview.set_map(MAPS[index][0])
-	var players: int = Constants.Match.MAPS[MAPS[index][0]].players
-	_rebuild_slots(players)
-	var player_summary := tr("2 players · Head-to-head")
-	if players == 3:
-		player_summary = tr("3 players · Free-for-all or 1 vs 2")
-	elif players == 4:
-		player_summary = tr("4 players · Free-for-all or teams")
-	_map_details.text = tr(MAPS[index][2]) + "\n" + MAPS[index][3] + " · " + player_summary
+	if index < MAPS.size():
+		_preview.set_map(MAPS[index][0])
+		var players: int = Constants.Match.MAPS[MAPS[index][0]].players
+		_rebuild_slots(players)
+		var player_summary := tr("2 players · Head-to-head")
+		if players == 3:
+			player_summary = tr("3 players · Free-for-all or 1 vs 2")
+		elif players == 4:
+			player_summary = tr("4 players · Free-for-all or teams")
+		_map_details.text = tr(MAPS[index][2]) + "\n" + MAPS[index][3] + " · " + player_summary
+	else:
+		_rebuild_slots(2)
+		_map_details.text = tr("Workshop Scenario") + " · " + _map_paths[index].get_file()
 	_sync_preview_slots()
 
 
@@ -569,7 +613,15 @@ func _rebuild_slots(count):
 	if _slots.size() != count:
 		_slots.clear()
 		for index in count:
-			_slots.append({"location": index})
+			_slots.append(
+				{
+					"location": index,
+					"team": -1,
+					"faction": "bastion" if index == 0 else "random",
+					"handicap": 1.0,
+					"personality": "balanced",
+				}
+			)
 	var modes := ["Free-for-all"]
 	if count == 3:
 		modes = ["Free-for-all", "Teams · 1 vs 2"]
@@ -670,7 +722,7 @@ func _get_selected_map_path():
 
 
 func _on_start_button_pressed():
-	if _starting:
+	if _starting or not _can_start_match():
 		return
 	_starting = true
 	_start_button.disabled = true

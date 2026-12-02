@@ -79,7 +79,7 @@ func _exit_tree():
 		movement.ghosted = false
 
 
-func _process(delta):
+func _physics_process(delta):
 	if _state == State.PHASE_RETURN:
 		_tick_phase_delivery(delta)
 		return

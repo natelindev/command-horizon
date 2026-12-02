@@ -117,7 +117,12 @@ static func _group(kind, point, members, now):
 
 # Kamikaze drones scout or escort waves (_attach_scouts); they are not wave members.
 static func _combatant(unit):
-	return unit.movement_speed > 0 and unit.attack_range != null and unit.type != "Drone"
+	return (
+		unit.movement_speed > 0
+		and unit.attack_range != null
+		and unit.type not in ["Drone", "Worker"]
+		and unit.type not in InfantryRoster.Mercenaries.ROLES
+	)
 
 
 static func _fields(game, units, observed):
@@ -200,7 +205,7 @@ static func _candidate(game, player, kind, groups, free, fields):
 					and _unassigned(groups, kind, _relay_point(relay), 3.0)
 				)
 		)
-		var infantry = free.filter(func(unit): return InfantryRoster.is_infantry(unit.type))
+		var infantry = free.filter(func(unit): return unit.type in InfantryRoster.INFANTRY_ROLES)
 		if not relays.is_empty() and not infantry.is_empty():
 			_nearest(relays, infantry[0].position)
 			var point = _relay_point(relays[0])
@@ -264,7 +269,8 @@ static func _apply(game, player, group, units, observed, threats):
 			else:
 				goal = group.via
 		for unit in group.members:
-			_order(player, unit, goal + Vector3(unit.get_index() % 3, 0, unit.get_index() % 2))
+			var slot := _unit_slot(unit)
+			_order(player, unit, goal + Vector3(slot % 3, 0, slot % 2))
 	elif group.kind == "scout":
 		for unit in group.members:
 			_move(unit, group.point)
@@ -355,13 +361,17 @@ static func _regroup(player, unit, units):
 		if not player._idle_order(unit):
 			unit.issue_manual_order(null)
 		return
-	var point = hq.global_position_yless + Vector3(-5 - unit.get_index() % 3 * 2, 0, -5)
+	var point = hq.global_position_yless + Vector3(-5 - _unit_slot(unit) % 3 * 2, 0, -5)
 	if (
 		unit.global_position_yless.distance_to(hq.global_position_yless) < 10
 		and player._idle_order(unit)
 	):
 		return
 	_move(unit, point)
+
+
+static func _unit_slot(unit) -> int:
+	return int(unit.get_meta("visual_seed")) if unit.has_meta("visual_seed") else unit.get_index()
 
 
 static func _relays(game):

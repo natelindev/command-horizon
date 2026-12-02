@@ -107,7 +107,7 @@ static func army_size(counts):
 	# Mobile units ordered from barracks, factories and airfields, queued or fielded.
 	var total = 0
 	for producer in Catalog.PRODUCES:
-		if producer == "CommandCenter":
+		if producer in ["CommandCenter", "CommandLab"]:
 			continue
 		for role in Catalog.PRODUCES[producer]:
 			total += counts.get(role, 0)

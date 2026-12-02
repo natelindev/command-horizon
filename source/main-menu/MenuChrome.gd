@@ -220,9 +220,17 @@ static func nameplate_heading(parent: Control, text_value: String) -> PanelConta
 	return plate
 
 
-static func animate_entrance(node: Control, _offset_y: float = 10.0, duration: float = 0.20):
-	if not Globals.options.menu_motion:
+static func animate_entrance(node: Control, offset_y: float = 10.0, duration: float = 0.20):
+	if node == null:
 		return
+	if not Globals.options.menu_motion or Globals.options.reduced_flashes:
+		node.modulate.a = 1.0
+		return
+	var target_y := node.position.y
 	node.modulate.a = 0.0
-	var tween = node.create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	node.position.y = target_y + offset_y
+	var tween = node.create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(
+		Tween.EASE_OUT
+	)
 	tween.tween_property(node, "modulate:a", 1.0, duration)
+	tween.tween_property(node, "position:y", target_y, duration)

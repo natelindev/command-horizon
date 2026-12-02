@@ -45,7 +45,50 @@ const LEVELS = {
 	"complete_bastion": -24.0,
 	"complete_helix": -26.0,
 	"complete_frontier": -27.0,
+	"combat_sprint": -16.0,
+	"smoke_screen": -15.0,
+	"guided_salvo": -13.0,
+	"drone_chaff": -16.0,
+	"shield_wall": -15.0,
+	"spotter_flare": -15.0,
+	"target_flare": -15.0,
+	"power_overdrive": -15.0,
+	"grid_surge": -14.0,
+	"industrial_overhaul": -15.0,
+	"flux_resonance": -15.0,
+	"emp_rocket": -13.0,
+	"iron_bulwark": -14.0,
+	"artillery_beacon": -14.0,
+	"phase_blink": -15.0,
+	"emp_disruptor": -14.0,
+	"scrap_mine_drop": -15.0,
+	"salvage_surge": -15.0,
+	"mortar_mode": -15.0,
+	"wasteland_mobilization": -14.0,
 }
+const ABILITY_SYNTH_SPECS = {
+	"combat_sprint": [260.0, 520.0, 0.28, 0.35, 101],
+	"smoke_screen": [180.0, 90.0, 0.40, 0.85, 102],
+	"guided_salvo": [320.0, 680.0, 0.34, 0.55, 103],
+	"drone_chaff": [620.0, 290.0, 0.32, 0.72, 104],
+	"shield_wall": [140.0, 210.0, 0.36, 0.20, 105],
+	"spotter_flare": [420.0, 960.0, 0.34, 0.45, 106],
+	"target_flare": [420.0, 960.0, 0.34, 0.45, 106],
+	"power_overdrive": [200.0, 480.0, 0.38, 0.25, 107],
+	"grid_surge": [160.0, 540.0, 0.38, 0.30, 108],
+	"industrial_overhaul": [110.0, 220.0, 0.40, 0.40, 109],
+	"flux_resonance": [340.0, 680.0, 0.38, 0.18, 110],
+	"emp_rocket": [520.0, 140.0, 0.36, 0.50, 111],
+	"iron_bulwark": [130.0, 260.0, 0.36, 0.28, 112],
+	"artillery_beacon": [460.0, 880.0, 0.34, 0.35, 113],
+	"phase_blink": [280.0, 760.0, 0.30, 0.42, 114],
+	"emp_disruptor": [580.0, 160.0, 0.36, 0.48, 115],
+	"scrap_mine_drop": [190.0, 110.0, 0.28, 0.62, 116],
+	"salvage_surge": [220.0, 440.0, 0.34, 0.32, 117],
+	"mortar_mode": [120.0, 175.0, 0.34, 0.38, 118],
+	"wasteland_mobilization": [170.0, 390.0, 0.38, 0.44, 119],
+}
+static var _ability_stream_cache: Dictionary = {}
 var played_count = 0
 var dropped_count = 0
 var _players = []
@@ -82,6 +125,14 @@ func _ready():
 	_streams["shield_break"] = [shield_break, shield_break, shield_break]
 	var phase = _make_phase_shift_stream()
 	_streams["phase_shift"] = [phase, phase, phase]
+	for ab_id in ABILITY_SYNTH_SPECS:
+		var spec: Array = ABILITY_SYNTH_SPECS[ab_id]
+		if not _ability_stream_cache.has(ab_id):
+			_ability_stream_cache[ab_id] = _make_ability_stream(
+				spec[0], spec[1], spec[2], spec[3], spec[4]
+			)
+		var st = _ability_stream_cache[ab_id]
+		_streams[ab_id] = [st, st, st]
 	Globals.options.changed.connect(_options_changed)
 
 
@@ -575,12 +626,45 @@ func impact(unit, source, point, weapon = {}):
 	return _play("impact_heavy" if heavy else "impact_light", unit, point, 2 if heavy else 1)
 
 
+static func _make_ability_stream(
+	f_start: float, f_end: float, duration: float, noise_mix: float, seed_val: int
+) -> AudioStreamWAV:
+	var rate = 22050
+	var count = maxi(1, int(rate * duration))
+	var pcm = PackedByteArray()
+	pcm.resize(count * 2)
+	var rng = RandomNumberGenerator.new()
+	rng.seed = seed_val
+	var lp = 0.0
+	var phase = 0.0
+	for index in count:
+		var t = float(index) / rate
+		var u = clampf(t / maxf(0.01, duration), 0.0, 1.0)
+		var freq = lerpf(f_start, f_end, u)
+		phase += TAU * freq / rate
+		var env = minf(t / 0.012, 1.0) * exp(-u * 3.8) * clampf((duration - t) / 0.03, 0.0, 1.0)
+		var tone = sin(phase) * 0.55 + sin(phase * 1.5) * 0.25 + sin(phase * 0.5) * 0.20
+		lp = lerpf(lp, rng.randf_range(-1.0, 1.0), 0.28)
+		var sample = tanh((tone * (1.0 - noise_mix * 0.5) + lp * noise_mix) * env * 1.2)
+		pcm.encode_s16(index * 2, roundi(sample * 20000.0))
+	var stream = AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = pcm
+	return stream
+
+
 func ability(unit, id, point):
+	if not is_instance_valid(_human):
+		_human = _game._get_human_player()
+	var is_human_cast: bool = is_instance_valid(unit) and "player" in unit and unit.player == _human
 	match id:
 		"siege_anchor":
-			return _play("impact_light", unit, point, 1, .65)
+			return _play("impact_light", unit, point, 1, .65, false, is_human_cast)
 		"frag_grenade":
-			return _play("impact_heavy", unit, point, 2)
+			return _play("impact_heavy", unit, point, 2, 1.0, false, is_human_cast)
+	if _streams.has(id) and LEVELS.has(id):
+		return _play(id, unit, point, 2, 1.0, false, is_human_cast)
 	return false
 
 

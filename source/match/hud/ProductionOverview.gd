@@ -20,6 +20,8 @@ var _flow: HFlowContainer
 var _keys = []
 var _elapsed = 0.0
 var _completed = {}
+var _last_click_building = null
+var _last_click_ms: int = 0
 
 
 func _ready():
@@ -71,7 +73,25 @@ func entries() -> Array:
 			)
 			continue
 		var queue = unit.production_queue
-		if queue == null or queue.size() == 0:
+		if queue == null:
+			continue
+		if queue.size() == 0:
+			if Factions.production_options(unit.player.faction, unit.type).is_empty():
+				continue
+			(
+				result
+				. append(
+					{
+						"building": unit,
+						"role": unit.type,
+						"progress": 0.0,
+						"jobs": 0,
+						"construction": false,
+						"idle": true,
+						"blocked": "",
+					}
+				)
+			)
 			continue
 		var job = queue.get_elements()[0]
 		(
@@ -83,6 +103,7 @@ func entries() -> Array:
 					"progress": job.progress(),
 					"jobs": queue.size(),
 					"construction": false,
+					"idle": false,
 					"blocked": queue.blocked_reason(),
 				}
 			)
@@ -162,7 +183,23 @@ func _key(building):
 	key.expand_icon = true
 	key.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	key.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-	key.pressed.connect(_select.bind(key))
+	key.gui_input.connect(_on_key_gui_input.bind(key))
+	key.pressed.connect(_select.bind(key, false))
+	var idle_lbl = Label.new()
+	idle_lbl.name = "IdleBadge"
+	idle_lbl.text = "IDLE"
+	idle_lbl.add_theme_font_override("font", BattleTheme.display_font())
+	idle_lbl.add_theme_font_size_override("font_size", 9)
+	idle_lbl.add_theme_color_override("font_color", Color("d8c492"))
+	idle_lbl.add_theme_constant_override("outline_size", 3)
+	idle_lbl.add_theme_color_override("font_outline_color", Color("050607"))
+	idle_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	idle_lbl.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_WIDE)
+	idle_lbl.offset_top = -15
+	idle_lbl.offset_bottom = -2
+	idle_lbl.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	idle_lbl.visible = false
+	key.add_child(idle_lbl)
 	var count = Label.new()
 	count.name = "Count"
 	count.add_theme_font_override("font", BattleTheme.numeral_font())
@@ -199,7 +236,12 @@ func _update(key, item):
 		key.icon = Factions.portrait(faction, item.role)
 	var count = key.get_node("Count")
 	count.text = str(item.jobs) if item.jobs > 1 else ""
+	var is_idle: bool = bool(item.get("idle", false))
+	var idle_lbl = key.get_node_or_null("IdleBadge")
+	if is_instance_valid(idle_lbl):
+		idle_lbl.visible = is_idle
 	var bar = key.get_node("Progress")
+	bar.visible = not is_idle
 	bar.value = item.progress
 	var tint = (
 		BattleTheme.SIGNAL_WARN
@@ -214,6 +256,8 @@ func _update(key, item):
 	var lines = []
 	if item.get("completed", false):
 		lines.append(tr("%s ready") % title)
+	elif is_idle:
+		lines.append(tr("%s · IDLE") % title)
 	elif item.construction:
 		lines.append(tr("%s · under construction %d%%") % [title, percent])
 	else:
@@ -223,16 +267,51 @@ func _update(key, item):
 			lines.append(tr("%d jobs queued") % item.jobs)
 		if not item.blocked.is_empty():
 			lines.append(tr(item.blocked))
-	lines.append(tr("Select to view the building."))
+	lines.append(tr("LMB select · 2x LMB focus camera · RMB cancel last job."))
 	key.tooltip_text = "\n".join(lines)
 	key.accessibility_name = lines[0]
 	key.accessibility_description = "\n".join(lines.slice(1))
 
 
-func _select(key):
+func _on_key_gui_input(event: InputEvent, key: Button) -> void:
+	if not event is InputEventMouseButton or not event.pressed:
+		return
+	var building = key.get_meta("building")
+	if not is_instance_valid(building) or building.is_queued_for_deletion():
+		return
+	if event.button_index == MOUSE_BUTTON_LEFT:
+		var now = Time.get_ticks_msec()
+		var is_double = (
+			event.double_click
+			or (_last_click_building == building and (now - _last_click_ms) <= 600)
+		)
+		if is_double:
+			_last_click_building = null
+			_last_click_ms = 0
+			_select(key, true)
+		else:
+			_last_click_building = building
+			_last_click_ms = now
+			_select(key, false)
+		key.accept_event()
+	elif event.button_index == MOUSE_BUTTON_RIGHT:
+		var queue = building.production_queue if "production_queue" in building else null
+		if queue != null:
+			var els = queue.get_elements()
+			if not els.is_empty():
+				queue.cancel(els[-1])
+				refresh()
+		key.accept_event()
+
+
+func _select(key, focus_camera: bool = false):
 	var building = key.get_meta("building")
 	if is_instance_valid(building) and not building.is_queued_for_deletion():
-		hud.select_units([building])
+		hud.select_units(
+			[building],
+			building.global_position_yless if focus_camera else null,
+			focus_camera
+		)
 
 
 func _production_finished(unit, building):

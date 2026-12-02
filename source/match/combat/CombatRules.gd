@@ -570,8 +570,6 @@ static func preparation_for(unit, target = null):
 		return 0.0
 	if typeof(target) == TYPE_OBJECT and not is_instance_valid(target):
 		return 0.0
-	if unit.type == "AdvancedTank":
-		return 0.0
 	if unit.type == "RocketInfantry":
 		var sam_lock = (
 			0.4
@@ -593,7 +591,7 @@ static func preparation_for(unit, target = null):
 	):
 		prep = 0.45
 	if unit.type == "AdvancedTank":
-		return 0.0 if unit.player.faction == "frontier" else prep
+		return prep if unit.player != null and unit.player.faction == "helix" else 0.0
 	if (
 		unit.type == "CombatRobot"
 		and unit.player.faction == "helix"

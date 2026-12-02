@@ -3,9 +3,10 @@
 extends Node
 
 const COLLAPSE_SECONDS = 2.5
-const COLLAPSE_SCALE = .3
+const COLLAPSE_SCALE = 0.35
 var cinematic = false
 var inspecting = false
+var _stinger_player: AudioStreamPlayer = null
 var _game
 var _camera
 var _elapsed = 0.0
@@ -285,11 +286,63 @@ func show_results():
 		_inspection_layer.queue_free()
 	if is_instance_valid(_result_overlay):
 		_result_overlay.show()
-		var button = _result_overlay.find_child("InspectBattlefieldButton", true, false)
+		var button = _result_overlay.find_child("ObserveBattlefieldButton", true, false)
+		if button == null:
+			button = _result_overlay.find_child("InspectBattlefieldButton", true, false)
 		if button != null:
 			button.grab_focus()
 	get_tree().paused = true
 
 
+func play_result_stinger(result: String, faction: String = "bastion") -> void:
+	if (
+		DisplayServer.get_name() == "headless"
+		or Globals.options.master_volume <= 0.0
+		or Globals.options.music_volume <= 0.0
+	):
+		return
+	var victory := result.ends_with("Victory")
+	if is_instance_valid(_stinger_player):
+		_stinger_player.stop()
+		_stinger_player.queue_free()
+	_stinger_player = AudioStreamPlayer.new()
+	_stinger_player.process_mode = Node.PROCESS_MODE_ALWAYS
+	_stinger_player.bus = "Music"
+	_stinger_player.volume_db = -10.0
+	_stinger_player.stream = _make_stinger_stream(victory, faction)
+	add_child(_stinger_player)
+	_stinger_player.play()
+
+
+static func _make_stinger_stream(victory: bool, faction: String) -> AudioStreamWAV:
+	var rate = 22050
+	var duration = 4.0
+	var count = int(rate * duration)
+	var pcm = PackedByteArray()
+	pcm.resize(count * 2)
+	var chord: Array = [220.0, 277.18, 329.63, 440.0]
+	if faction == "helix":
+		chord = [246.94, 311.13, 369.99, 493.88] if victory else [246.94, 293.66, 369.99, 440.0]
+	elif faction == "frontier":
+		chord = [196.0, 246.94, 293.66, 392.0] if victory else [196.0, 233.08, 293.66, 349.23]
+	elif not victory:
+		chord = [220.0, 261.63, 329.63, 392.0]
+	for idx in count:
+		var t = float(idx) / rate
+		var env = minf(t / 0.18, 1.0) * exp(-t * 0.65) * clampf((duration - t) / 0.25, 0.0, 1.0)
+		var s = 0.0
+		for n in chord.size():
+			var f: float = chord[n] * (1.0 if victory else lerpf(1.0, 0.96, t / duration))
+			s += sin(TAU * f * t) * (0.32 if n < 2 else 0.18)
+		pcm.encode_s16(idx * 2, roundi(tanh(s * env * 1.1) * 18000.0))
+	var stream = AudioStreamWAV.new()
+	stream.format = AudioStreamWAV.FORMAT_16_BITS
+	stream.mix_rate = rate
+	stream.data = pcm
+	return stream
+
+
 func _exit_tree():
 	end_collapse()
+	if is_instance_valid(_stinger_player):
+		_stinger_player.stop()

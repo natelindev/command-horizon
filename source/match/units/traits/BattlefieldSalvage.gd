@@ -77,13 +77,18 @@ func dismantle(wreck) -> bool:
 		or not wreck.can_harvest(_unit)
 	):
 		return false
+	var completed = _unit.player.technology.completed if _unit.player.technology != null else []
+	if "salvage_war_machine" in completed:
+		if wreck.player != null and load("res://source/match/Players.gd").allied(_unit.player, wreck.player):
+			return false
+		if "original_refined_cost" in wreck and int(wreck.original_refined_cost) < 6:
+			return false
 	var amount = wreck.resource_a
 	var refined = wreck.refined_b if "refined_b" in wreck else 0
 	var center = wreck.global_position
 	# Debiting first makes worker/vehicle races atomic even within one frame.
 	if not wreck.consume_by(_unit):
 		return false
-	var completed = _unit.player.technology.completed if _unit.player.technology != null else []
 	if "scrap_cannibalization" in completed:
 		amount = floori(amount * CANNIBALIZATION_YIELD)
 		_repair_nearby_vehicles(center, CANNIBALIZATION_REPAIR)

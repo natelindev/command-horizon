@@ -44,7 +44,7 @@ static func restore_player(player, saved: Dictionary, entities: Dictionary):
 	player.logistics_left = saved.logistics_left
 	player.market_pressure = saved.market_pressure
 	player.fence_cooldown_left = saved.fence_cooldown_left
-	if saved.air_contract_left > 0.0:
+	if player.faction == "frontier" or saved.air_contract_left > 0.0:
 		load("res://source/match/economy/FrontierAirContracts.gd").get_for(player).cooldown_left = (
 			saved.air_contract_left
 		)
@@ -154,7 +154,7 @@ static func valid_links(schema, data) -> bool:
 					target.get("role")
 					not in ["Barracks", "VehicleFactory", "AircraftFactory", "CommandLab"]
 				)
-				or schema.sides[side.id].faction != "helix"
+				or schema.sides[side.id].faction not in ["helix", "frontier"]
 			):
 				return schema._fail("Invalid resonance target.")
 	for unit in data.units:
@@ -192,7 +192,10 @@ static func valid_links(schema, data) -> bool:
 			return schema._fail("Nexus energy on an ineligible unit.")
 		if (
 			state.cloak_left > 0.0
-			and (unit.role != "SniperInfantry" or schema.sides[unit.player].faction != "helix")
+			and (
+				unit.role not in ["SniperInfantry", "Hero"]
+				or schema.sides[unit.player].faction != "helix"
+			)
 		):
 			return schema._fail("Optical cloak on an ineligible unit.")
 		if unit.role != "ForwardRefinery" and state.refinery_remainder != 0.0:

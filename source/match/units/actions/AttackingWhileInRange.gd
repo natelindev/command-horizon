@@ -29,7 +29,10 @@ static func can_fire_on_move(unit) -> bool:
 		unit.type == "Tank"
 		and unit.player != null
 		and unit.player.technology != null
-		and "tank_stabilizers" in unit.player.technology.completed
+		and (
+			"tank_stabilizers" in unit.player.technology.completed
+			or "iron_blitz" in unit.player.technology.completed
+		)
 	)
 
 

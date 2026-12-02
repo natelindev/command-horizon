@@ -3,9 +3,16 @@ extends RefCounted
 ## Experience rewards damage actually dealt to enemy armies, never scenery,
 ## friendly fire, overkill or raw survival time. The award is normalized by the
 ## victim's maximum health so rapid-fire weapons do not earn ranks faster.
-const THRESHOLDS = [100.0, 300.0, 600.0]
+const THRESHOLDS = [100.0, 280.0, 550.0]
 const NAMES = ["Recruit", "Bronze", "Silver", "Gold"]
-const MAX_EXPERIENCE = 600.0
+const MAX_EXPERIENCE = 550.0
+const OOC_REGEN_DELAY = 6.0
+const OOC_REGEN_RATE = 0.02
+const ACE_PERKS = {
+	"bastion": "frontal_ricochet",
+	"helix": "phase_deflection",
+	"frontier": "shredder_rounds",
+}
 
 
 static func rank_for(experience: float) -> int:
@@ -46,11 +53,15 @@ static func award(source, target, actual_damage: float, killed: bool):
 
 
 static func reload_factor(rank: int) -> float:
-	return 1.0 - 0.04 * clampi(rank, 0, 3)
+	return 1.0 - 0.08 * clampi(rank, 0, 3)
 
 
 static func speed_factor(rank: int) -> float:
-	return 1.0 + 0.03 * clampi(rank, 0, 3)
+	return 1.0 + 0.05 * clampi(rank, 0, 3)
+
+
+static func hp_factor(rank: int) -> float:
+	return [1.0, 1.0, 1.15, 1.25][clampi(rank, 0, 3)]
 
 
 static func description(experience: float) -> String:
@@ -64,7 +75,7 @@ static func description(experience: float) -> String:
 			label,
 			(
 				TranslationServer.translate("Reload %d%% faster · Movement +%d%%")
-				% [rank * 4, rank * 3]
+				% [rank * 8, rank * 5]
 			)
 		]
 	)

@@ -8,6 +8,7 @@ var _harvest_returns = {}
 
 
 func _ready():
+	set_process(false)
 	structure.constructed.connect(queue_free)
 
 
@@ -43,6 +44,11 @@ func deploy(worker) -> bool:
 
 
 func _process(delta):
+	if not is_processing():
+		_physics_process(delta)
+
+
+func _physics_process(delta):
 	if (
 		not active()
 		or not structure.can_process()

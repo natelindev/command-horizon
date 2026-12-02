@@ -23,7 +23,10 @@ func restore(saved, unit, parent):
 	action.restoring = true
 	for field in saved.state:
 		var value = saved.state[field]
-		if value == null and field in ["_last_known_position", "_progress_position"]:
+		if (
+			value == null
+			and field in ["_last_known_position", "_progress_position", "target_point"]
+		):
 			value = Vector3.INF
 		action.set(field, value)
 	for field in refs:
@@ -72,6 +75,12 @@ func _instantiate(kind, state, refs):
 	match kind:
 		"EngineeringAction":
 			return script.new(state.operation, state.point, state.angle, state.reservation)
+		"CastMoveAction":
+			return script.new(
+				state.ability_id,
+				state.target_point if state.target_point != null else Vector3.INF,
+				state.target_unit_id
+			)
 		"CollectTacticalCargo":
 			return script.new(target) if target != null else null
 		"Moving":
@@ -167,6 +176,9 @@ func _timer(action, callback):
 func _targets_available(saved):
 	if saved.is_empty():
 		return true
+	if saved.kind == "CastMoveAction":
+		var target_unit_id = saved.get("state", {}).get("target_unit_id", "")
+		return target_unit_id == "" or entities.has(target_unit_id)
 	var required = {
 		"CollectTacticalCargo": "_target_unit",
 		"MovingToUnit": "_target_unit",

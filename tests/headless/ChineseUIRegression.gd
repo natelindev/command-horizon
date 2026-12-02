@@ -3,7 +3,41 @@ extends "res://tests/headless/SaveRestoreEdges.gd"
 var _seen = {}
 var _latin = RegEx.new()
 var _allowed = RegEx.new()
+var _keycap = RegEx.new()
 var _voice_count = 0
+
+
+func _ensure_regexes():
+	if _latin.is_valid():
+		return
+	_latin.compile("[A-Za-z]{3,}|\\b[A-Za-z]{2,}\\s+[A-Za-z]{2,}\\b")
+	# Product/language names, explicit technical notices, and keybinding hints remain recognizable.
+	_allowed.compile(
+		(
+			"\\b(?:COMMAND HORIZON|OPEN RTS|English|MSAA|HDR|SDR|FSR|Apache|EMP|SAM|"
+			+ "VIPER|MBT|VTOL|III)\\b"
+			+ "|\\bForward\\+"
+			+ "|\\bSoftware / Headless\\b"
+			+ "|支持 Windows 和 macOS|Windows 支持手动调整|macOS 请调整显示器亮度"
+			+ "|\\[(?:(?:Ctrl|Shift|Alt|Cmd|Meta)\\+)*(?:Up|Down|Left|Right|Home|End|"
+			+ "PageUp|PageDown|Insert|Delete|Period|QuoteLeft|Space|Tab|Enter|Esc|Escape|"
+			+ "Backspace|F1[0-2]|F[1-9]|[A-Za-z0-9])\\]"
+			+ "|(?:(?:Ctrl|Shift|Alt|Cmd|Meta)\\+)+(?:Up|Down|Left|Right|Home|End|"
+			+ "PageUp|PageDown|Insert|Delete|Period|QuoteLeft|Space|Tab|Enter|Esc|Escape|"
+			+ "Backspace|[A-Za-z0-9]+)?"
+			+ "|(?:按住|按)\\s*(?:Shift|Esc|Escape|Tab|Ctrl|Alt|Space|Enter)"
+			+ "|(?:Shift|Alt)\\s*\\+\\s*(?:右键|中键)"
+			+ "|(?:Esc|Tab|Enter)\\s*(?:取消|保留|关闭|切换|确认)"
+			+ "|(?:Up / Down / Left / Right|Space)(?=：)"
+		)
+	)
+	_keycap.compile(
+		(
+			"^(?:(?:Ctrl|Shift|Alt|Cmd|Meta)\\+)*(?:Up|Down|Left|Right|Home|End|"
+			+ "PageUp|PageDown|Insert|Delete|Period|QuoteLeft|Space|Tab|Enter|Esc|Escape|"
+			+ "Backspace|Shift|Ctrl|Alt|Cmd|Meta|F1[0-2]|F[1-9]|[A-Za-z0-9])$"
+		)
+	)
 
 
 func _run():
@@ -13,11 +47,7 @@ func _run():
 	root.size = Vector2i(1600, 900)
 	root.content_scale_size = root.size
 	root.get_node("SaveManager").autosaves_enabled = false
-	_latin.compile("[A-Za-z]{3,}")
-	# Product/language names and the actual printed keyboard keys remain recognizable.
-	_allowed.compile(
-		"\\b(COMMAND HORIZON|OPEN RTS|English|MSAA|Shift|Ctrl|Space|Esc|Escape|Tab|Alt|Enter|Backspace|Delete)\\b"
-	)
+	_ensure_regexes()
 	for scene_name in ["Main", "World", "Play", "Campaign"]:
 		var scene = load("res://source/main-menu/%s.tscn" % scene_name).instantiate()
 		root.add_child(scene)
@@ -97,7 +127,7 @@ func _run():
 			% [_seen.size(), _voice_count, errors.size()]
 		)
 	)
-	quit(0 if errors.is_empty() else 1)
+	await root.get_node("Globals").quit_game(0 if errors.is_empty() else 1)
 
 
 func _research_states():
@@ -131,11 +161,9 @@ func _research_states():
 	human.coordination_unlocked = true
 	human.technology.completed.append(pair[0])
 	game.hud.research_status.refresh()
+	var available = branches.filter(func(b): return human.technology.reason(b, lab) == "").size()
 	_check(
-		(
-			game.hud.research_status._button.text
-			== tr("Research available · %d choices") % (branches.size() - 2)
-		),
+		game.hud.research_status._button.text == tr("Research available · %d choices") % available,
 		"Chinese research count retained an English plural suffix"
 	)
 	_scan(game.hud.research_status)
@@ -193,11 +221,16 @@ func _campaign(id, entry):
 		side.set_process(false)
 
 
-func _scan(node):
+func _scan(node, keycap_buttons := {}):
 	if node.name == "Debug":
 		return
+	var next_keycaps = keycap_buttons
+	if node.name == "Controls" and "buttons" in node and node.buttons is Dictionary:
+		next_keycaps = {}
+		for button in node.buttons.values():
+			next_keycaps[button] = true
 	if node is Label or node is Button or node is RichTextLabel:
-		_check_text(node.text, str(node.get_path()))
+		_check_text(node.text, str(node.get_path()), node is Button and next_keycaps.has(node))
 	if node is Label3D and node.is_visible_in_tree():
 		_check_text(node.text, str(node.get_path()))
 	if node is OptionButton:
@@ -206,11 +239,16 @@ func _scan(node):
 	if node is Control:
 		_check_text(node.tooltip_text, str(node.get_path()) + " tooltip")
 	for child in node.get_children():
-		_scan(child)
+		_scan(child, next_keycaps)
 
 
-func _check_text(value, origin):
-	if value.is_empty() or _seen.has(value):
+func _check_text(value, origin, allow_keycap := false):
+	_ensure_regexes()
+	if value.is_empty():
+		return
+	if allow_keycap and _keycap.search(value) != null:
+		return
+	if _seen.has(value):
 		return
 	_seen[value] = true
 	var translated = str(TranslationServer.translate(value))

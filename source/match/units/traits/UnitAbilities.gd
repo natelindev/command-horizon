@@ -9,6 +9,7 @@ signal ability_changed(ability)
 const Players = preload("res://source/match/Players.gd")
 const Macro = preload("res://source/match/economy/MacroEconomy.gd")
 const Terrain = preload("res://source/match/maps/terrain/TerrainModel.gd")
+const Gate = preload("res://source/match/network/NetworkGate.gd")
 
 var abilities: Array = []
 var _by_id: Dictionary = {}
@@ -109,6 +110,8 @@ func available_ability_issue(ability: Ability) -> String:
 		return "Ability is cooling down."
 	if id == "flux_resonance" and unit.energy < 25.0:
 		return "Requires 25 Energy."
+	if id in ["wasteland_mobilization", "fortify_grid"] and unit.player.logistics < 10.0:
+		return "Requires 10 Logistics."
 	if id in ["power_overdrive", "drone_chaff"]:
 		return unit._match.helix_support.ability_issue(unit, id)
 	if id == "scrap_mine" and not unit.player.has_completed_structure("CommandLab"):
@@ -172,15 +175,38 @@ func _target_for(id: String, point: Vector3, target: Node) -> Dictionary:
 	return {"point": point, "target": target}
 
 
-func trigger(id: String, target_point: Vector3 = Vector3.INF, target_unit: Node = null) -> bool:
-	var gate = load("res://source/match/network/NetworkGate.gd")
-	var intent = {"kind": "ability", "unit": gate.id_for(unit), "id": id}
-	if target_point.is_finite():
-		intent.point = gate.Protocol.quantize(target_point)
-	if is_instance_valid(target_unit):
-		intent.target = gate.id_for(target_unit)
-	if gate.intercept(unit, intent):
-		return true
+func trigger(
+	id: String,
+	target_point: Vector3 = Vector3.INF,
+	target_unit: Node = null,
+	options: Dictionary = {}
+) -> bool:
+	var owns_orders = Gate.owns_orders(unit)
+	var unit_id = Gate.id_for(unit)
+	if not unit_id.is_empty():
+		var intent = {"kind": "ability", "unit": unit_id, "id": id}
+		if not options.is_empty():
+			intent = {"kind": "ability", "unit_ids": [unit_id], "ability_id": id}
+			for key in ["group_sync", "smart_subcast", "queue_append"]:
+				if options.has(key):
+					intent[key] = bool(options[key])
+		if target_point.is_finite():
+			intent.point = Gate.Protocol.quantize(target_point)
+		var target_missing_id = false
+		if is_instance_valid(target_unit):
+			var target_id = Gate.id_for(target_unit)
+			if not target_id.is_empty():
+				intent.target = target_id
+			else:
+				target_missing_id = true
+		if not target_missing_id:
+			var accepted = Gate.intercept(unit, intent)
+			if accepted or owns_orders:
+				return accepted
+		elif owns_orders:
+			return false
+	elif owns_orders:
+		return false
 	var resolved = _target_for(id, target_point, target_unit)
 	if resolved.is_empty():
 		return false
@@ -200,9 +226,57 @@ func trigger(id: String, target_point: Vector3 = Vector3.INF, target_unit: Node 
 		ability.cooldown_left *= 0.5
 	_sync_smoke_group()
 	set_physics_process(true)
+	if is_instance_valid(unit._match) and unit._match.combat_audio != null:
+		unit._match.combat_audio.ability(unit, ability.id, resolved.point)
 	ability_triggered.emit(ability, resolved.point, resolved.target)
 	ability_changed.emit(ability)
 	return true
+
+
+static func trigger_group(
+	units: Array,
+	id: String,
+	target_point: Vector3 = Vector3.INF,
+	target_unit: Node = null,
+	group_sync: bool = false,
+	smart_subcast: bool = false,
+	queue_append: bool = false
+) -> bool:
+	var casters = units.filter(
+		func(member): return is_instance_valid(member) and member.abilities != null
+	)
+	if casters.is_empty():
+		return false
+	var owns_orders = casters.any(func(member): return Gate.owns_orders(member))
+	var unit_ids = casters.map(Gate.id_for).filter(func(uid): return not uid.is_empty())
+	var target_missing_id = is_instance_valid(target_unit) and Gate.id_for(target_unit).is_empty()
+	if unit_ids.size() == casters.size() and not target_missing_id:
+		var intent = {
+			"kind": "ability",
+			"unit_ids": unit_ids,
+			"ability_id": id,
+			"group_sync": group_sync,
+			"smart_subcast": smart_subcast,
+			"queue_append": queue_append
+		}
+		if target_point.is_finite():
+			intent.point = Gate.Protocol.quantize(target_point)
+		if is_instance_valid(target_unit):
+			intent.target = Gate.id_for(target_unit)
+		var accepted = Gate.intercept(casters[0], intent)
+		if accepted or owns_orders:
+			return accepted
+	elif owns_orders:
+		return false
+	if group_sync:
+		var accepted = false
+		for member in casters:
+			accepted = member.abilities.trigger(id, target_point, target_unit) or accepted
+		return accepted
+	for member in casters:
+		if member.abilities.trigger(id, target_point, target_unit):
+			return true
+	return false
 
 
 func _in_range(ability, point: Vector3) -> bool:
@@ -259,12 +333,41 @@ func _execute(ability, point: Vector3, target: Node) -> bool:
 			ability.effect_position = (
 				point if ability.id == "target_flare" else unit.global_position
 			)
-		"siege_anchor":
+		"siege_anchor", "mortar_mode":
 			ability.is_active = not ability.is_active
 			if ability.is_active:
 				var movement = unit.get_node_or_null("Movement")
 				if movement != null:
 					movement.stop()
+		"wasteland_mobilization", "fortify_grid":
+			return Macro.execute(unit, ability, point, target)
+		"iron_bulwark", "salvage_surge":
+			ability.is_active = true
+			ability.active_left = ability.duration
+			ability.effect_position = unit.global_position
+		"phase_blink":
+			var mv = unit.get_node_or_null("Movement")
+			if mv != null and mv.has_method("phase_shift"):
+				return mv.phase_shift(point)
+			unit.global_position = Vector3(point.x, unit.global_position.y, point.z)
+		"artillery_beacon":
+			var game = unit.find_parent("Match")
+			if game != null and game.battlefield != null:
+				for enemy in game.battlefield.nearby_units(point, maxf(4.0, ability.radius)):
+					if _valid_enemy(enemy):
+						enemy.receive_damage(unit, 32.0, enemy.global_position)
+		"emp_disruptor":
+			var game = unit.find_parent("Match")
+			if game != null and game.battlefield != null:
+				for enemy in game.battlefield.nearby_units(point, maxf(4.0, ability.radius)):
+					if _valid_enemy(enemy):
+						if "shields" in enemy and enemy.shields > 0:
+							enemy.shield_component.drain(60.0, game.simulation_time)
+						enemy.receive_damage(unit, 18.0, enemy.global_position)
+		"scrap_mine_drop":
+			if unit._match != null and unit._match.engineering != null:
+				return unit._match.engineering.request(unit, "mine", point)
+			ability.effect_position = point
 		"guided_salvo", "emp_rocket":
 			var game = unit.find_parent("Match")
 			if game == null or game.projectile_system == null:
@@ -340,9 +443,15 @@ func speed_factor() -> float:
 	# while reading their live state and availability on every modifier query.
 	if _siege_anchor != null and _siege_anchor.is_active and unit_available():
 		return 0.0
+	var mortar = get_ability("mortar_mode")
+	if mortar != null and mortar.is_active and unit_available():
+		return 0.0
 	var factor = 1.0
 	if _combat_sprint != null and _combat_sprint.is_active and unit_available():
 		factor *= 1.5
+	var surge = get_ability("salvage_surge")
+	if surge != null and surge.is_active and unit_available():
+		factor *= 1.35
 	var wall = get_ability("shield_wall")
 	if wall != null and wall.is_active and unit_available():
 		factor *= 0.7
@@ -350,7 +459,7 @@ func speed_factor() -> float:
 
 
 func range_factor() -> float:
-	return 1.35 if _siege_anchor != null and _siege_anchor.is_active and unit_available() else 1.0
+	return 1.0
 
 
 func damage_factor() -> float:
@@ -391,11 +500,13 @@ func restore(state: Dictionary):
 
 func _valid_breach(target) -> bool:
 	var game = unit.find_parent("Match")
+	var is_neutral = is_instance_valid(target) and target.is_in_group("neutral_buildings")
+	var is_bunker = is_instance_valid(target) and target.is_in_group("field_bunkers")
 	return (
 		is_instance_valid(target)
-		and target.is_in_group("neutral_buildings")
+		and (is_neutral or is_bunker)
 		and target.has_method("evacuate_breached")
-		and target.habitable
+		and (not is_neutral or target.habitable)
 		and target.hp > 0.0
 		and not target.occupants.is_empty()
 		and target.player != null

@@ -37,6 +37,7 @@ var _map = null
 var _pan_velocity = Vector3.ZERO
 var _grab_anchor = null
 var _cinematic_active := false
+var _bookmarks: Dictionary = {}
 
 
 func _ready():
@@ -161,6 +162,25 @@ func _cancel_pan():
 
 
 func _unhandled_input(event: InputEvent):
+	if event is InputEventKey and event.pressed and not event.echo:
+		if Bindings.pressed(event, "reset_camera_rotation"):
+			_reset_rotation()
+			get_viewport().set_input_as_handled()
+			return
+		for idx in range(1, 5):
+			if Bindings.pressed(event, "camera_bookmark_set_%d" % idx):
+				_bookmarks[idx] = global_position
+				get_viewport().set_input_as_handled()
+				return
+			if Bindings.pressed(event, "camera_bookmark_%d" % idx):
+				if _bookmarks.has(idx):
+					_cancel_pan()
+					_stop_rotation()
+					_zoom_target = NAN
+					global_position = _bookmarks[idx]
+					reset_physics_interpolation()
+				get_viewport().set_input_as_handled()
+				return
 	_try_handling_zoom(event)
 	_try_handling_mouse_rotation(event)
 

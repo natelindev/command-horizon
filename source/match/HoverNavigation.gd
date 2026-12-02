@@ -10,13 +10,29 @@ var region: NavigationRegion3D
 var _map = null
 var _faces = PackedVector3Array()
 var _dirty = false
+var _rebake_tick = null
+var _sim_tick := 0
+var _rebake_uses_sim_tick := false
 var _is_baking := false
 var _tile_baker := TileBaker.new()
 var _tiles_ready := false
 var _iteration_before_publication = -1
 
 
+func _is_deterministic() -> bool:
+	var nav = get_parent()
+	var match_node = nav.get_parent() if nav != null else null
+	if match_node == null:
+		return false
+	return (
+		match_node.has_meta("replay_recorder")
+		or match_node.has_meta("network_session")
+		or match_node.has_meta("network_replica")
+	)
+
+
 func _ready():
+	process_physics_priority = -50000
 	navigation_map_rid = NavigationServer3D.map_create()
 	NavigationServer3D.map_set_cell_size(navigation_map_rid, .25)
 	NavigationServer3D.map_set_cell_height(navigation_map_rid, .25)
@@ -32,10 +48,17 @@ func _ready():
 	region.navigation_mesh.region_merge_size = 0.0
 	add_child(region)
 	region.set_navigation_map(navigation_map_rid)
+	NavigationServer3D.map_set_use_async_iterations(navigation_map_rid, false)
+	NavigationServer3D.region_set_use_async_iterations(region.get_rid(), false)
 	MatchSignals.schedule_navigation_rebake.connect(
 		func(domain):
 			if domain == Constants.Match.Navigation.Domain.TERRAIN:
-				_dirty = true
+				if _is_deterministic():
+					if _rebake_tick == null:
+						_rebake_uses_sim_tick = true
+						_rebake_tick = _sim_tick + 1
+				else:
+					_dirty = true
 	)
 
 
@@ -95,6 +118,7 @@ func _quad(left: float, right: float, top: float, bottom: float):
 func is_synchronized() -> bool:
 	return (
 		not _dirty
+		and _rebake_tick == null
 		and not _is_baking
 		and (
 			NavigationServer3D.map_get_iteration_id(navigation_map_rid)
@@ -104,9 +128,20 @@ func is_synchronized() -> bool:
 
 
 func _process(_delta):
-	if _dirty and not _is_baking and _map != null:
+	if not _is_deterministic() and _dirty and not _is_baking and _map != null:
 		_dirty = false
 		_rebake()
+
+
+func _physics_process(_delta):
+	if _is_deterministic():
+		_sim_tick += 1
+		if not _is_baking and _map != null:
+			var current_tick := _sim_tick if _rebake_uses_sim_tick else Engine.get_physics_frames()
+			if _dirty or (_rebake_tick != null and current_tick >= _rebake_tick):
+				_dirty = false
+				_rebake_tick = null
+				_rebake()
 
 
 func _rebake():
@@ -148,11 +183,14 @@ func _rebake():
 		_finish_bake()
 	else:
 		_is_baking = true
-		_tile_baker.rebake(obstacles, source, _finish_bake)
+		_tile_baker.rebake(obstacles, source, _finish_bake, _is_deterministic())
 
 
 func _finish_bake():
 	region.navigation_mesh = _tile_baker.combined()
+	var was_baking := _is_baking
 	_is_baking = false
 	_iteration_before_publication = NavigationServer3D.map_get_iteration_id(navigation_map_rid)
 	region.navigation_mesh = region.navigation_mesh
+	if _is_deterministic() and was_baking:
+		NavigationServer3D.map_force_update(navigation_map_rid)

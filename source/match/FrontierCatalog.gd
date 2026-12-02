@@ -62,6 +62,7 @@ const COSTS = {
 	"AdvancedTank": [34, 14],
 	"Drone": [7, 4],
 	"Helicopter": [28, 12],
+	"SkyhookDropship": [24, 10],
 	"Fighter": [26, 14],
 	"Bomber": [38, 16],
 	"AntiAirVehicle": [18, 6],

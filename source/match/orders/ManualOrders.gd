@@ -26,6 +26,10 @@ var _activation_queue: Node
 var _activation_queued := false
 var _suspended_action: WeakRef
 var _suspended_mode := Node.PROCESS_MODE_INHERIT
+var _gate_audible_override = null
+var _gate_feedback_override = null
+var _gate_action_override = null
+var _gate_action_consumed = false
 @onready var unit = get_parent()
 
 
@@ -94,8 +98,17 @@ func _ready():
 
 
 func submit(order, append = false, audible = true, feedback_kind = ""):
-	if NetworkGate.intercept_order(unit, order, append):
-		return true
+	if NetworkGate.owns_orders(unit):
+		_gate_audible_override = audible
+		_gate_feedback_override = feedback_kind
+		var accepted = NetworkGate.intercept_order(unit, order, append)
+		_gate_audible_override = null
+		_gate_feedback_override = null
+		return accepted
+	if _gate_audible_override != null:
+		audible = _gate_audible_override
+	if _gate_feedback_override != null:
+		feedback_kind = _gate_feedback_override
 	if append and pending.size() >= LIMIT:
 		status = "Queue full · maximum 16 waiting orders."
 		_feedback(order, false, append, audible, status, feedback_kind)
@@ -128,7 +141,7 @@ func submit(order, append = false, audible = true, feedback_kind = ""):
 		# Paused/locked orders and shelter evacuation still stop immediately.
 		var immediate_point = (
 			order.kind in ["move", "attack_move", "patrol"]
-			and (not get_tree().paused or deferred_point)
+			and (not _is_paused() or deferred_point)
 			and not unit._action_locked
 			and not unit.has_meta("breach_pending")
 			and not unit.has_meta("garrison_host")
@@ -156,12 +169,19 @@ func submit(order, append = false, audible = true, feedback_kind = ""):
 	if (
 		not is_instance_valid(_active)
 		and not unit._action_locked
-		and not get_tree().paused
+		and not _is_paused()
 		and not unit.has_meta("breach_pending")
 		and not _activation_queued
 	):
 		_start_next()
 	return true
+
+
+func _is_paused() -> bool:
+	if get_tree().paused:
+		return true
+	var session = NetworkGate.session_for(unit)
+	return session != null and session.get_meta("applying_paused", false) == true
 
 
 func _feedback(order, accepted, queued, audible, reason = "", feedback_kind = ""):
@@ -308,13 +328,39 @@ func _start_next():
 	movement.refresh_cohesion()
 	_still = 0.0
 	_progress = unit.global_position
-	unit.action = action
+	unit.action = _take_gate_action(action)
 	# The unit may replace a generic action with one its movement supports, or
 	# reject it and fall back to its idle behavior, which completes the order.
 	_active = unit.action
 	if is_instance_valid(_active) and _active.has_method("is_idle") and _active.is_idle():
 		_active = null
 	status = tr("%s · %d waiting") % [tr(str(order.kind).capitalize()), pending.size()]
+
+
+func _take_gate_action(created):
+	if (
+		created == null
+		or not is_instance_valid(_gate_action_override)
+		or _gate_action_override.get_script() != created.get_script()
+		or _gate_action_override.get_parent() != null
+	):
+		return created
+	for prop in [
+		"_target_position",
+		"destination",
+		"endpoint",
+		"origin",
+		"force_attack",
+		"_finish_when_repaired",
+		"_full_recovery"
+	]:
+		if prop in _gate_action_override and prop in created:
+			_gate_action_override.set(prop, created.get(prop))
+	var adopted = _gate_action_override
+	_gate_action_override = null
+	_gate_action_consumed = true
+	created.free()
+	return adopted
 
 
 func _make_action(order):
@@ -399,17 +445,20 @@ func _make_action(order):
 
 func revise(token, point, waypoints = []):
 	var gate = NetworkGate
-	if gate.intercept(
-		unit,
-		{
-			"kind": "revise_order",
-			"unit": gate.id_for(unit),
-			"token": token,
-			"point": gate.Protocol.quantize(point),
-			"waypoints": Array(waypoints).map(gate.Protocol.quantize)
-		}
-	):
-		return true
+	if gate.owns_orders(unit):
+		var unit_id = gate.id_for(unit)
+		if unit_id.is_empty():
+			return false
+		return gate.intercept(
+			unit,
+			{
+				"kind": "revise_order",
+				"unit": unit_id,
+				"token": token,
+				"point": gate.Protocol.quantize(point),
+				"waypoints": Array(waypoints).map(gate.Protocol.quantize)
+			}
+		)
 	# A right-click drag sets formation and facing after the press already issued
 	# the order. Update that same order in place: no second queue entry or voice.
 	if current.get("token") == token:

@@ -225,6 +225,7 @@ const UNIT_TIMES = {
 	"AdvancedTank": 24.0,
 	"Drone": 8.0,
 	"Helicopter": 20.0,
+	"SkyhookDropship": 18.0,
 	"Fighter": 18.0,
 	"Bomber": 26.0,
 	"AntiAirVehicle": 14.0,
@@ -308,6 +309,11 @@ static func production_cost(player, role: String) -> Dictionary:
 	var count = batch_size(player.faction, role) if player.get_meta("skirmish", false) else 1
 	price.resource_a *= count
 	price.resource_b *= count
+	if role == "Hero" and is_instance_valid(player):
+		var game = player.find_parent("Match")
+		if game != null and game.has_method("active_hero_beacon") and not game.active_hero_beacon(player).is_empty():
+			price.resource_a = int(floor(float(price.resource_a) * 0.5))
+			price.resource_b = int(floor(float(price.resource_b) * 0.5))
 	return price
 
 
@@ -338,17 +344,19 @@ static func title(faction, role):
 
 
 static func icon(faction, role):
+	if role in ["TechRefinery", "DataRelay"]:
+		return "res://assets/ui/neutral/%s.png" % role
 	if role in Mercenaries.ROLES:
 		return "res://assets/ui/mercenaries/%s.png" % role
 	if role in Bastion.INFANTRY_ROLES:
 		return "res://assets/ui/infantry/%s/%s.png" % [faction, role]
 	if faction == "frontier":
 		if role == "CrackRig":
-			return "res://assets/ui/frontier/ScrapperRig.png"
+			return "res://assets/ui/frontier/CrackRig.png"
 		return "res://assets/ui/frontier/%s.png" % Frontier.MODELS[role]
 	if faction == "helix":
 		if role == "PhaseCondenser":
-			return "res://assets/ui/helix/FluxGenerator.png"
+			return "res://assets/ui/helix/PhaseCondenser.png"
 		return "res://assets/ui/helix/%s.png" % HELIX_MODELS[role]
 	return Bastion.icon_path(role)
 

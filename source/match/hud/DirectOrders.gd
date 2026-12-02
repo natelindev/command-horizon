@@ -63,6 +63,16 @@ const ENGINEERING_OPERATIONS = {
 const ENGINEERING_ROTATION = [
 	"field_barricade", "scrap_barricade", "field_bunker", "field_tank_trap"
 ]
+const GROUP_SYNC_ABILITIES = [
+	"combat_sprint",
+	"siege_anchor",
+	"shield_wall",
+	"smoke_screen",
+	"mortar_mode",
+	"power_overdrive",
+	"iron_bulwark",
+	"salvage_surge",
+]
 
 var kind = ""
 var ability_id = ""
@@ -71,10 +81,12 @@ var engineering_angle = 0.0
 var _ability_range = null
 var _ability_selection = []
 var _release_button = 0
+var _paused_precasts: Array = []
 @onready var hud = get_parent()
 
 
 func _ready():
+	process_mode = Node.PROCESS_MODE_ALWAYS
 	MatchSignals.place_structure.connect(func(_scene): hud.cancel_map_assignment())
 	set_process(false)
 
@@ -111,17 +123,60 @@ func activate_ability(id: String) -> bool:
 		return false
 	var ability = units[0].abilities.get_ability(id)
 	if ability.target_type in ["target_point", "target_unit"]:
+		var qc := int(Globals.options.quick_cast) if Globals.options != null and "quick_cast" in Globals.options else 0
+		if qc == 2 and not get_tree().paused:
+			var mouse_pos = get_viewport().get_mouse_position()
+			var cam = get_viewport().get_camera_3d()
+			var pt = cam.get_ray_intersection(mouse_pos) if cam != null else null
+			var tgt = hud._pick_unit(mouse_pos) if hud.has_method("_pick_unit") else null
+			if pt is Vector3 and pt.is_finite():
+				kind = "ability"
+				ability_id = id
+				_ability_selection = get_tree().get_nodes_in_group("selected_units")
+				return _commit_ability(pt, tgt)
 		return arm_ability(id)
 	if get_tree().paused:
-		hud.show_notice("Resume the battle to use abilities.")
-		return false
+		var ready_units = units.filter(func(u): return u.abilities.availability_issue(id).is_empty())
+		if ready_units.is_empty():
+			hud.show_notice(units[0].abilities.availability_issue(id))
+			return false
+		_paused_precasts.append(
+			{"id": id, "units": ready_units.map(func(u): return weakref(u))}
+		)
+		set_process(true)
+		hud.show_notice(tr("%s · queued for unpause") % tr(ability.name))
+		return true
 	var accepted = 0
-	# One activation consumes one ready caster, including instant abilities.
-	for unit in units:
-		if unit.abilities.trigger(id):
-			accepted = 1
-			last_cast = {"ability": id, "unit": weakref(unit)}
-			break
+	if id in GROUP_SYNC_ABILITIES:
+		if ability.target_type == "toggle":
+			var any_off = units.any(
+				func(u):
+					var ab = u.abilities.get_ability(id)
+					return ab != null and not ab.is_active
+			)
+			for unit in units:
+				var ab = unit.abilities.get_ability(id)
+				if ab == null:
+					continue
+				if any_off and ab.is_active:
+					continue
+				if not any_off and not ab.is_active:
+					continue
+				if unit.abilities.trigger(id):
+					accepted += 1
+					last_cast = {"ability": id, "unit": weakref(unit)}
+		else:
+			for unit in units:
+				if unit.abilities.trigger(id):
+					accepted += 1
+					last_cast = {"ability": id, "unit": weakref(unit)}
+	else:
+		# One activation consumes one ready caster, including instant abilities.
+		for unit in units:
+			if unit.abilities.trigger(id):
+				accepted = 1
+				last_cast = {"ability": id, "unit": weakref(unit)}
+				break
 	if accepted > 0:
 		hud.cancel_map_assignment()
 		(
@@ -206,6 +261,20 @@ func arm_commander() -> bool:
 
 
 func _process(_delta):
+	if not get_tree().paused and not _paused_precasts.is_empty():
+		var pending := _paused_precasts.duplicate()
+		_paused_precasts.clear()
+		for item in pending:
+			var ab_id: String = String(item.get("id", ""))
+			for w in item.get("units", []):
+				var u = w.get_ref()
+				if is_instance_valid(u) and not u.is_queued_for_deletion() and u.abilities != null:
+					u.abilities.trigger(ab_id)
+					if ab_id not in GROUP_SYNC_ABILITIES:
+						break
+		if kind.is_empty():
+			set_process(false)
+			return
 	if kind == "commander":
 		if _blocked():
 			cancel()
@@ -235,14 +304,41 @@ func _process(_delta):
 
 
 func _commit_ability(point, target) -> bool:
-	if get_tree().paused:
-		prompt("Resume the battle to use abilities.")
-		return false
 	var units = ability_units(ability_id).filter(
 		func(unit): return unit.abilities.get_ability(ability_id).is_ready()
 	)
 	if units.is_empty() or get_tree().get_nodes_in_group("selected_units") != _ability_selection:
 		cancel()
+		return false
+	if get_tree().paused:
+		var ability_p = units[0].abilities.get_ability(ability_id)
+		var mobile_p = units.filter(
+			func(u): return "movement_speed" in u and u.movement_speed > 0.0 and u.get_node_or_null("Movement") != null
+		)
+		if (
+			point is Vector3
+			and point.is_finite()
+			and not mobile_p.is_empty()
+			and ability_p.range > 0.0
+			and ability_id not in ENGINEERING_OPERATIONS
+			and ability_id != "dismantle_barrier"
+		):
+			mobile_p.sort_custom(
+				func(a, b):
+					return ((a.global_position - point) * Vector3(1, 0, 1)).length_squared() < ((b.global_position - point) * Vector3(1, 0, 1)).length_squared()
+			)
+			var mover = mobile_p[0]
+			var target_id := ""
+			if is_instance_valid(target):
+				target_id = load("res://source/match/network/NetworkGate.gd").id_for(target)
+			var cma = load("res://source/match/units/actions/CastMoveAction.gd").new(
+				ability_id, point, target_id, target
+			)
+			mover.issue_manual_order(cma)
+			last_cast = {"ability": ability_id, "unit": weakref(mover)}
+			cancel()
+			return true
+		prompt("Resume the battle to use abilities.")
 		return false
 	var unit = units[0]
 	var ability = unit.abilities.get_ability(ability_id)
@@ -302,6 +398,27 @@ func _commit_ability(point, target) -> bool:
 			)
 	)
 	if candidates.is_empty():
+		var mobile_units = units.filter(
+			func(u): return "movement_speed" in u and u.movement_speed > 0.0 and u.get_node_or_null("Movement") != null
+		)
+		if not mobile_units.is_empty() and ability.range > 0.0 and ability_id not in ENGINEERING_OPERATIONS and ability_id != "dismantle_barrier":
+			mobile_units.sort_custom(
+				func(a, b):
+					var left = ((a.global_position - point) * Vector3(1, 0, 1)).length_squared()
+					var right = ((b.global_position - point) * Vector3(1, 0, 1)).length_squared()
+					return left < right
+			)
+			var mover = mobile_units[0]
+			var target_id := ""
+			if is_instance_valid(target):
+				target_id = load("res://source/match/network/NetworkGate.gd").id_for(target)
+			var cma = load("res://source/match/units/actions/CastMoveAction.gd").new(
+				ability_id, point, target_id, target
+			)
+			mover.issue_manual_order(cma)
+			last_cast = {"ability": ability_id, "unit": weakref(mover)}
+			cancel()
+			return true
 		prompt(tr("Choose a legal target within %.1f m.") % ability.range)
 		return false
 	unit = candidates[0]

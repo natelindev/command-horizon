@@ -185,10 +185,12 @@ func capture_help(viewer):
 
 
 func is_revealing():
-	return captured_by != null and captured_by in _match.visible_players
+	return _match != null and captured_by != null and captured_by in _match.visible_players
 
 
 func _update_presentation():
+	if _match == null:
+		return
 	var was_revealed = is_in_group("revealed_units")
 	if is_revealing():
 		add_to_group("revealed_units")
