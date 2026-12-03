@@ -56,7 +56,11 @@ var _cached_profile = {}
 func _fixed_ai_tick() -> bool:
 	return (
 		_match != null
-		and (_match.has_meta("network_session") or _match.has_meta("replay_recorder"))
+		and (
+			_match.has_meta("network_session")
+			or _match.has_meta("replay_recorder")
+			or _match.has_meta("deterministic_ai")
+		)
 	)
 
 
@@ -100,11 +104,11 @@ func _step_ai(delta):
 
 
 func profile():
-	var key = [faction, difficulty]
+	var key = [faction, difficulty, personality]
 	if _profile_key != key:
 		_profile_key = key
 		_cached_profile = STRATEGIES.get(faction, STRATEGIES.bastion).profile(
-			Difficulty.of(difficulty)
+			Difficulty.of(difficulty), personality
 		)
 	return _cached_profile
 
@@ -161,16 +165,19 @@ func _next_building(units):
 				if faction == "bastion" and _of_type(units, "ForwardRefinery").is_empty():
 					return _power_ready_building(units, "ForwardRefinery")
 				if faction == "helix" and _of_type(units, "PhaseCondenser").is_empty():
-					return _power_ready_building(units, "PhaseCondenser")
+					var vf_cost = Factions.cost(self, "VehicleFactory", true)
+					if resource_b < vf_cost.resource_b:
+						return _power_ready_building(units, "PhaseCondenser")
 			return _power_ready_building(units, role)
-	if faction == "bastion" and _of_type(units, "ForwardRefinery").size() < 2 and resource_b < 24:
+	var extra_refinery_cap: int = 2 if (personality == "bulwark" and _match.simulation_time >= 160.0) else 1
+	if faction == "bastion" and _of_type(units, "ForwardRefinery").size() < extra_refinery_cap and resource_b < 24:
 		return _power_ready_building(units, "ForwardRefinery")
-	if faction == "helix" and _of_type(units, "PhaseCondenser").size() < 2 and resource_b < 28:
+	if faction == "helix" and _of_type(units, "PhaseCondenser").size() < extra_refinery_cap and resource_b < 20:
 		return _power_ready_building(units, "PhaseCondenser")
 	if _of_type(units, "AntiAirTurret").is_empty() and Composition.observed(_match, self).air > 0:
 		return _power_ready_building(units, "AntiAirTurret")
 	if faction == "bastion":
-		_strategy_outpost = STRATEGIES.bastion.outpost(units)
+		_strategy_outpost = STRATEGIES.bastion.outpost(units, personality)
 		if not _strategy_outpost.is_empty():
 			return _power_ready_building(units, _strategy_outpost.role)
 	var optional = _expansion_building(units)
@@ -199,8 +206,8 @@ func _expansion_building(units):
 		}
 	elif faction == "helix":
 		expansion = {
-			"AircraftFactory": 75.0,
-			"CommandLab": 100.0,
+			"CommandLab": 95.0,
+			"AircraftFactory": 120.0,
 			"RepairDepot": 180.0,
 			"AntiAirTurret": 220.0,
 			"AntiGroundTurret": 260.0
@@ -212,11 +219,23 @@ func _expansion_building(units):
 			"AntiAirTurret": 180.0,
 			"AntiGroundTurret": 220.0
 		}
+	if personality == "bulwark":
+		expansion["AntiGroundTurret"] = 110.0
+		expansion["AntiAirTurret"] = 135.0
+	elif personality == "sky_marshal":
+		if expansion.has("AircraftFactory"):
+			expansion["AircraftFactory"] = 50.0
+	elif personality == "spec_ops":
+		expansion["CommandLab"] = minf(float(expansion.get("CommandLab", 100.0)), 75.0)
+		if expansion.has("AircraftFactory"):
+			expansion["AircraftFactory"] = 95.0
 	var scale = profile().timing_scale
 	var order = 0
 	for role in expansion:
 		order += 1
 		if _match.simulation_time >= expansion[role] * scale and _of_type(units, role).is_empty():
+			if personality == "sky_marshal" and role == "AircraftFactory":
+				return role
 			return role if _army_supports_optional(units, order) else ""
 	return "VehicleFactory" if _extra_factory_ready(units) else ""
 
@@ -416,9 +435,17 @@ func _manage_refining(units: Array):
 	elif faction == "frontier":
 		var rigs = _of_type(units, "CrackRig")
 		var hqs = _of_type(units, "CommandCenter").filter(func(cc): return cc.is_constructed())
-		if rigs.size() < 2 and resource_a >= 40 and not hqs.is_empty():
+		var want_rigs: int = 2 if (_match.simulation_time >= 160.0 and resource_b < 24) else 1
+		var rig_reserve: Vector2i = Production.reserve(self, units, _next_building(units))
+		if (
+			rigs.size() < want_rigs
+			and has_completed_structure("VehicleFactory")
+			and _of_type(units, "Worker").size() >= 6
+			and resource_a >= 45 + rig_reserve.x
+			and not hqs.is_empty()
+		):
 			var queue = hqs[0].get_node_or_null("ProductionQueue")
-			if queue != null and queue._queue.size() < 2:
+			if queue != null and queue._queue.is_empty():
 				queue.produce(load(Factions.scene_path("frontier", "CrackRig")))
 		for rig in rigs:
 			var refining = rig.get_node_or_null("Refining")
@@ -633,6 +660,8 @@ func _command_army(units):
 	var free = units.filter(func(unit): return unit not in tactical)
 	var recovering = Recovery.command(_match, free, enemies, profile().retreat_health)
 	var available = free.filter(func(unit): return unit not in recovering)
+	var pers_claimed: Array = _personality_command(units, available, enemies)
+	available = available.filter(func(unit): return unit not in pers_claimed)
 	var capturers = Sites.command(_match, self, units, available, enemies)
 	available = available.filter(func(unit): return unit not in capturers)
 	var response = Coordination.command(_match, self, units, available, enemies)
@@ -641,6 +670,84 @@ func _command_army(units):
 	# replaces their orders; the other signatures still belong to assigned combatants.
 	_use_signatures(units if faction == "frontier" else response.units)
 	_command_support(available, response.units)
+
+
+func _personality_command(_units: Array, available: Array, observed: Array) -> Array:
+	var claimed: Array = []
+	var poi_catalog = load("res://source/match/world/PointOfInterestCatalog.gd")
+	if personality in ["sky_marshal", "spec_ops"]:
+		var wanted_kind: String = "data_relay" if personality == "sky_marshal" else "mercenary"
+		var inf = available.filter(
+			func(u): return Catalog.is_infantry(u.type) and u.hp >= u.hp_max * 0.65
+		)
+		if inf.size() >= 2:
+			for site in poi_catalog.sites(_match):
+				if (
+					is_instance_valid(site)
+					and site.kind == wanted_kind
+					and site.hp > 0
+					and not is_allied_with(site.player)
+					and Sites._safe(site, observed)
+				):
+					var chosen = inf[0]
+					Sites._order(chosen, site)
+					claimed.append(chosen)
+					break
+	if personality == "spec_ops":
+		for site in poi_catalog.sites(_match):
+			if (
+				is_instance_valid(site)
+				and site.kind == "mercenary"
+				and site.player == self
+				and site.operational()
+				and site.jobs.is_empty()
+			):
+				var role: String = "MercenaryRanger" if resource_a >= 20 and resource_b >= 10 else "MercenaryWarden"
+				var cost: Dictionary = poi_catalog.price(role)
+				if resource_a >= cost.resource_a and resource_b >= cost.resource_b:
+					site.hire(self, role)
+					break
+	elif personality == "sky_marshal":
+		var power_plants = observed.filter(
+			func(e):
+				return (
+					e.type == "PowerPlant"
+					and e.hp > 0
+					and not is_allied_with(e.player)
+					and _match.battlefield.is_observed(self, e)
+				)
+		)
+		if not power_plants.is_empty():
+			var strike_goal: Vector3 = power_plants[0].global_position_yless
+			for u in available:
+				if u.type in ["Bomber", "Fighter", "Helicopter"] and _idle_order(u):
+					u.issue_manual_order(AttackMove.new(strike_goal))
+					claimed.append(u)
+	elif personality == "blitzkrieg" and _match.simulation_time >= profile().first_wave:
+		var raiders = available.filter(
+			func(u):
+				return (
+					u.type in ["Tank", "CombatRobot", "AssaultInfantry"]
+					and u.hp >= u.hp_max * 0.65
+					and u not in claimed
+				)
+		)
+		var eco_targets = observed.filter(
+			func(e):
+				return (
+					e.type in ["Worker", "ForwardRefinery", "PhaseCondenser", "CrackRig"]
+					and e.hp > 0
+					and not is_allied_with(e.player)
+					and _match.battlefield.is_observed(self, e)
+				)
+		)
+		if raiders.size() >= 2 and not eco_targets.is_empty():
+			var target: Node = eco_targets[0]
+			var raid_team: Array = raiders.slice(0, mini(3, raiders.size()))
+			for r in raid_team:
+				r.issue_manual_order(AttackMove.new(target.global_position_yless))
+				claimed.append(r)
+	return claimed
 
 
 func _wave_ready():
@@ -664,6 +771,36 @@ func _offensive_goal(soldiers, contacts, enemy_start):
 		"RepairDepot": 4,
 		"Worker": 6
 	}
+	if personality == "blitzkrieg":
+		priority = {
+			"ForwardRefinery": 0,
+			"PhaseCondenser": 0,
+			"CrackRig": 0,
+			"Worker": 1,
+			"PowerPlant": 2,
+			"CommandCenter": 3,
+			"VehicleFactory": 4,
+			"Barracks": 4,
+		}
+	elif personality == "sky_marshal":
+		priority = {
+			"PowerPlant": 0,
+			"AircraftFactory": 1,
+			"CommandCenter": 2,
+			"VehicleFactory": 2,
+			"CommandLab": 3,
+			"Worker": 6,
+		}
+	elif personality == "spec_ops":
+		priority = {
+			"CommandLab": 0,
+			"PowerPlant": 1,
+			"ForwardRefinery": 1,
+			"PhaseCondenser": 1,
+			"CrackRig": 1,
+			"CommandCenter": 2,
+			"Worker": 4,
+		}
 	var center = Vector3.ZERO
 	for unit in soldiers:
 		center += unit.global_position_yless
@@ -677,7 +814,7 @@ func _offensive_goal(soldiers, contacts, enemy_start):
 			or target.hp <= 0
 			or is_allied_with(target.player)
 			or target.movement_domain != Constants.Match.Navigation.Domain.TERRAIN
-			or (target.type != "Worker" and not target.has_method("is_constructed"))
+			or (target.type not in ["Worker", "CrackRig"] and not target.has_method("is_constructed"))
 			or not _match.battlefield.is_observed(self, target)
 		):
 			continue
@@ -784,6 +921,15 @@ func _research_candidate(units):
 		or not lab_research_unlocked()
 	):
 		return {}
+	if not coordination_unlocked and personality in ["blitzkrieg", "spec_ops"]:
+		for option in profile().research:
+			if (
+				option not in technology.completed
+				and Technologies.available(option, faction)
+				and Technologies.requirements(option).is_empty()
+				and Technologies.exclusion(option, technology.planned_technologies()) == ""
+			):
+				return {"id": option, "cost": Technologies.ITEMS[option].cost}
 	var id = "coordination"
 	var cost = Vector2i(COORDINATION_COST.resource_a, COORDINATION_COST.resource_b)
 	if coordination_unlocked:

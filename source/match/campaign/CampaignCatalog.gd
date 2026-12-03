@@ -5,19 +5,19 @@ const MISSION_MAPS = {
 	"supply_line": "res://source/match/maps/battlefields/DesertFrontierMap.tscn",
 	"first_orders": "res://source/match/maps/battlefields/RedrockDivideMap.tscn",
 	"split_signal": "res://source/match/maps/battlefields/AlpineRelayMap.tscn",
-	"bastion_cinder_ford": "res://source/match/maps/battlefields/SaltwindBasinMap.tscn",
+	"bastion_cinder_ford": "res://source/match/maps/battlefields/FourRiversMap.tscn",
 	"broken_foundry": "res://source/match/maps/battlefields/EmberworksMap.tscn",
 	"command_horizon": "res://source/match/maps/battlefields/FrostboundCrownMap.tscn",
 	"helix_quiet_streets": "res://source/match/maps/battlefields/CoastalFoundryMap.tscn",
 	"helix_the_gate": "res://source/match/maps/battlefields/GlacierNarrowsMap.tscn",
-	"helix_cinder_ford": "res://source/match/maps/battlefields/SunkenExchangeMap.tscn",
+	"helix_cinder_ford": "res://source/match/maps/battlefields/FourRiversMap.tscn",
 	"helix_pruning": "res://source/match/maps/battlefields/PinebreakValleyMap.tscn",
-	"helix_severance": "res://source/match/maps/battlefields/RailspireJunctionMap.tscn",
-	"frontier_drainage": "res://source/match/maps/battlefields/CopperBadlandsMap.tscn",
-	"frontier_cinder_ford": "res://source/match/maps/battlefields/ShatteredOasisMap.tscn",
-	"frontier_salvage": "res://source/match/maps/battlefields/FourRiversMap.tscn",
-	"frontier_wren": "res://source/match/maps/battlefields/VerdantCommonsMap.tscn",
-	"frontier_the_coalition": "res://source/match/maps/battlefields/CinderRingMap.tscn",
+	"helix_severance": "res://source/match/maps/battlefields/CinderRingMap.tscn",
+	"frontier_drainage": "res://source/match/maps/battlefields/SunkenExchangeMap.tscn",
+	"frontier_cinder_ford": "res://source/match/maps/battlefields/FourRiversMap.tscn",
+	"frontier_salvage": "res://source/match/maps/battlefields/CopperBadlandsMap.tscn",
+	"frontier_wren": "res://source/match/maps/battlefields/SaltwindBasinMap.tscn",
+	"frontier_the_coalition": "res://source/match/maps/battlefields/RailspireJunctionMap.tscn",
 }
 
 const LEGACY = {
@@ -28,7 +28,7 @@ const LEGACY = {
 			"At the Meridian Spire, Aegis finally reaches Nyx. Bringing her to account means "
 			+ "keeping the controls intact long enough to free the people below."
 		),
-		"summary_zh": "在子午尖塔，埃吉斯终于找到尼克斯。要让她承担责任，就必须保护控制系统，先释放被困在下方的人。",
+		"summary_zh": "在子午尖塔，埃吉斯终于找到妮克斯。要让她承担责任，就必须保护控制系统，先释放被困在下方的人。",
 		"title": "Command Horizon",
 		"number": "06",
 		"scene": "res://source/match/Skirmish.tscn",
@@ -42,7 +42,7 @@ const LEGACY = {
 			"Nyx’s engineering marks lead Aegis into the foundry. Kerrigan keeps his promise "
 			+ "to watch Aegis’s back as the gates close."
 		),
-		"summary_zh": "尼克斯留下的工程标记把埃吉斯引入铸造厂。闸门合拢时，凯里根仍坚守着保护他后背的承诺。",
+		"summary_zh": "妮克斯留下的工程标记把埃吉斯引入铸造厂。闸门合拢时，克里根仍坚守着保护他后背的承诺。",
 		"title": "Broken Foundry",
 		"number": "05",
 		"scene": "res://source/match/Skirmish.tscn",
@@ -70,7 +70,7 @@ const LEGACY = {
 			"Voss trains the new recruits while Aegis follows Nyx’s signal. The people beside "
 			+ "him need a commander, not another name on a casualty list."
 		),
-		"summary_zh": "沃斯训练新兵，埃吉斯则追踪尼克斯的信号。他身边的人需要一位指挥官，而不是伤亡名单上的又一个名字。",
+		"summary_zh": "沃斯训练新兵，埃吉斯则追踪妮克斯的信号。他身边的人需要一位指挥官，而不是伤亡名单上的又一个名字。",
 		"title": "First Orders",
 		"number": "02",
 		"scene": "res://source/match/Skirmish.tscn",

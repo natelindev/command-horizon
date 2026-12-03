@@ -53,11 +53,11 @@ static func award(source, target, actual_damage: float, killed: bool):
 
 
 static func reload_factor(rank: int) -> float:
-	return 1.0 - 0.08 * clampi(rank, 0, 3)
+	return [1.0, 0.92, 0.86, 0.80][clampi(rank, 0, 3)]
 
 
 static func speed_factor(rank: int) -> float:
-	return 1.0 + 0.05 * clampi(rank, 0, 3)
+	return [1.0, 1.05, 1.08, 1.08][clampi(rank, 0, 3)]
 
 
 static func hp_factor(rank: int) -> float:
@@ -69,13 +69,15 @@ static func description(experience: float) -> String:
 	var label = TranslationServer.translate(NAMES[rank])
 	if rank == 0:
 		return label
+	var reload_pct = [0, 8, 14, 20][clampi(rank, 0, 3)]
+	var speed_pct = [0, 5, 8, 8][clampi(rank, 0, 3)]
 	return (
 		"%s · %s"
 		% [
 			label,
 			(
 				TranslationServer.translate("Reload %d%% faster · Movement +%d%%")
-				% [rank * 8, rank * 5]
+				% [reload_pct, speed_pct]
 			)
 		]
 	)

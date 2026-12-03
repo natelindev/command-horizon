@@ -21,8 +21,8 @@ static func lines():
 				var faction = Campaigns.operations()[mission].faction
 				var speaker = {
 					"bastion": {"en": "Field Marshal Aegis", "zh_CN": "元帅埃吉斯"},
-					"helix": {"en": "Spectre Nyx", "zh_CN": "幽灵尼克斯"},
-					"frontier": {"en": "Pathfinder Rook", "zh_CN": "探路者鲁克"}
+					"helix": {"en": "Spectre Nyx", "zh_CN": "幽影妮克斯"},
+					"frontier": {"en": "Pathfinder Rook", "zh_CN": "斥候洛克"}
 				}[faction]
 				var dialogue = []
 				for segment in briefings[mission].segments:

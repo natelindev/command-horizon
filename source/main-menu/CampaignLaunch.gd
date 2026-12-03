@@ -10,7 +10,7 @@ static func settings_for(
 	var operation = Catalog.operations().get(mission_id)
 	if (
 		operation == null
-		or difficulty not in [0, 1, 2]
+		or difficulty not in [0, 1, 2, 3]
 		or challenge not in ["", "lean", "reinforced"]
 	):
 		return null

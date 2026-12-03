@@ -191,7 +191,10 @@ func _ready():
 			add_child(idle_handler)
 	MatchSignals.match_started.emit()
 	if (
-		settings.mission_id.is_empty()
+		settings.skirmish
+		and settings.mission_id.is_empty()
+		and settings.players.size() in [2, 3, 4]
+		and "finished" in self
 		and not has_meta("network_session")
 		and not has_meta("network_replica")
 	):

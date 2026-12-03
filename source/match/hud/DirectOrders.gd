@@ -72,6 +72,7 @@ const GROUP_SYNC_ABILITIES = [
 	"power_overdrive",
 	"iron_bulwark",
 	"salvage_surge",
+	"advance_order",
 ]
 
 var kind = ""
@@ -848,13 +849,22 @@ func handle_input(event):
 				code, ""
 			)
 			var id = ability_for_key(key) if not key.is_empty() else ""
-			var placement = hud.get_parent()._get_human_player().get_node(
-				"StructurePlacementHandler"
-			)
-			if not id.is_empty() and not placement._structure_placement_started():
-				activate_ability(id)
-				get_viewport().set_input_as_handled()
-				return true
+			if not id.is_empty():
+				var game = hud.get_parent()
+				var human = (
+					game._get_human_player()
+					if game != null and game.has_method("_get_human_player")
+					else null
+				)
+				var placement = (
+					human.get_node_or_null("StructurePlacementHandler")
+					if is_instance_valid(human)
+					else null
+				)
+				if placement != null and not placement._structure_placement_started():
+					activate_ability(id)
+					get_viewport().set_input_as_handled()
+					return true
 	for command in COMMANDS:
 		if COMMANDS[command].action != "" and Bindings.pressed(event, COMMANDS[command].action):
 			arm(command)

@@ -23,6 +23,7 @@ func launch(unit, point: Vector3, radius: float, building = null) -> bool:
 			"point": point,
 			"radius": radius,
 			"building": weakref(building) if is_instance_valid(building) else null,
+			"overpressure": unit.get_meta("hub_mutation_mechanic", "") == "overpressure_stun_grenade",
 			"left": FUSE
 		}
 	)
@@ -60,6 +61,9 @@ func _impact(grenade):
 		and building.hp > 0.0
 	):
 		var dmg = BREACH_DAMAGE * 1.5 if is_bunker else BREACH_DAMAGE
+		var is_overpressure: bool = bool(grenade.get("overpressure", false))
+		if is_overpressure:
+			dmg *= 1.35
 		var survivors = []
 		for occupant in building.occupants.duplicate():
 			if not _enemy(grenade.shot, occupant):
@@ -68,6 +72,8 @@ func _impact(grenade):
 				grenade.shot.feedback_source(), dmg, grenade.point, {"kind": "warhead"}
 			)
 			if is_instance_valid(occupant) and occupant.hp > 0.0:
+				if is_overpressure and occupant.has_method("apply_stun"):
+					occupant.apply_stun(1.5)
 				survivors.append(occupant)
 		building.evacuate_breached(survivors)
 	# The blast is confined to the garrison; even old ground-throw saves are harmless.
@@ -90,6 +96,7 @@ func capture(reference) -> Dictionary:
 				"point": grenade.point,
 				"radius": grenade.radius,
 				"building": reference.call(building),
+				"overpressure": bool(grenade.get("overpressure", false)),
 				"left": grenade.left
 			}
 		)
@@ -119,6 +126,7 @@ func restore(saved: Dictionary, entities: Dictionary):
 				"point": record.point,
 				"radius": record.radius,
 				"left": record.left,
+				"overpressure": bool(record.get("overpressure", false)),
 				"building": weakref(building) if is_instance_valid(building) else null
 			}
 		)

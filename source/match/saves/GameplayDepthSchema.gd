@@ -225,6 +225,11 @@ func _grenades(saved) -> bool:
 			(
 				"serial:int player:text shooter:text type:text origin:vec point:vec "
 				+ "radius:num building:text left:num"
+				+ (
+					" overpressure:bool"
+					if grenade is Dictionary and grenade.has("overpressure")
+					else ""
+				)
 			)
 		)):
 			return false

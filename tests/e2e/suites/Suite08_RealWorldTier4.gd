@@ -154,8 +154,8 @@ func _sel(g: Node, units: Array) -> void:
 	u.Match.select_units(u.Set.from_array(units))
 
 
-func _free_node(h: E2EHarness, n: Node, frames := 4) -> void:
-	if is_instance_valid(n):
+func _free_node(h: E2EHarness, n: Variant, frames := 4) -> void:
+	if is_instance_valid(n) and n is Node:
 		var tree := h.autoload("Globals").get_tree()
 		tree.current_scene = null if tree.current_scene == n else tree.current_scene
 		n.queue_free()
@@ -280,8 +280,9 @@ func _test_t4_01(h: E2EHarness) -> Dictionary:
 	fl.show_logos_on_startup = true
 	var logos := await h.boot_scene("res://source/Logos.tscn")
 	if logos != null:
+		var logos_ref: WeakRef = weakref(logos)
 		await h.push_key(KEY_SPACE)
-		h.check(await h.wait_until(func(): return not is_instance_valid(logos), 30, false), "Logos")
+		h.check(await h.wait_until(func(): return logos_ref.get_ref() == null, 30, false), "Logos")
 	fl.show_logos_on_startup = prev_l
 	gl.options.onboarding_seen = false
 	var main := await h.boot_scene(MM + "Main.tscn")
@@ -433,8 +434,8 @@ func _test_t4_03(h: E2EHarness) -> Dictionary:
 	h.check(is_cl.call(), "Spectre Nyx cloaks")
 	nyx.receive_damage(_find(ep, "Tank"), 10.0)
 	h.check(not is_cl.call() and (cl == null or cl.idle_left >= 2.9), "Nyx 3.0s reset")
-	var l0 := await _sp(h, g, hp, "CombatRobot", Vector3(20, 0, 28))
-	var l1 := await _sp(h, g, hp, "CombatRobot", Vector3(24, 0, 28))
+	var l0 := await _sp(h, g, hp, "CombatRobot", Vector3(16, 0, 48))
+	var l1 := await _sp(h, g, hp, "CombatRobot", Vector3(20, 0, 48))
 	var gate := h.load_script(M + "network/NetworkGate.gd")
 	var kind: String = h.load_script(M + "network/NetworkProtocol.gd").CMD_WEAPON_MODE
 	var wm := {"kind": kind, "player_id": 0, "mode": "interception", "unit_ids": [gate.id_for(l0)]}
@@ -442,7 +443,7 @@ func _test_t4_03(h: E2EHarness) -> Dictionary:
 	h.check(wm_ok and "interception" in [l0.pending_weapon_mode, l0.weapon_mode], "WM")
 	_sel(g, [l0, l1])
 	g.hud.direct_orders.arm_ability("phase_shift")
-	g.hud.direct_orders._commit_ability(Vector3(30, 0, 28), null)
+	g.hud.direct_orders._commit_ability(l1.global_position + Vector3(4, 0, 0), null)
 	var cd := func(u): return u.abilities.get_ability("phase_shift").cooldown_left > 0.0
 	h.check(cd.call(l0) != cd.call(l1), "Smart subcast puts exactly 1 Lancer on CD")
 	var kite := await _sp(h, g, hp, "Drone", Vector3(44, 0, 24))
@@ -639,7 +640,7 @@ func _test_t4_07(h: E2EHarness) -> Dictionary:
 	if g5 != null:
 		var boss: Node = null
 		for u in g5.get_tree().get_nodes_in_group("units"):
-			boss = u if "arbiter" in String(u.get("type")).to_lower() else boss
+			boss = u if String(u.get("type")) == "HexapodArbiter" else boss
 		if h.require_symbol(boss, "subsystems", "HexapodArbiter"):
 			h.check_eq(boss.subsystems.size(), 4, "Arbiter exposes 4 subsystems")
 			for sub in boss.subsystems.filter(is_instance_valid):
@@ -736,7 +737,7 @@ func _test_t4_10(h: E2EHarness) -> Dictionary:
 		var p := item.split(":")
 		var kws := Array(p[1].split(","))
 		for btn in w.find_children("*", "BaseButton", true, false):
-			if p[0] in String(btn.get("text")).to_lower():
+			if p[0] in String(btn.get("text")).to_lower() or p[0] in String(btn.name).to_lower():
 				btn.pressed.emit()
 				await h.advance_frames(2, false)
 				break

@@ -118,18 +118,30 @@ static func army_size(counts):
 
 
 static func _choice(player, producer, counts, threats, sequence):
+	var pers: String = str(player.personality) if "personality" in player else "balanced"
 	match producer.type:
 		"CommandCenter":
-			var bonus = Expansion.worker_bonus(
-				player.get_children().filter(func(unit): return "type" in unit)
-			)
-			if counts.get("Worker", 0) < Difficulty.of(player.difficulty).workers + bonus:
+			var built_ccs: int = 0
+			for u in player.get_children():
+				if "type" in u and u.type == "CommandCenter" and u.has_method("is_constructed") and u.is_constructed():
+					built_ccs += 1
+			var bonus: int = maxi(0, built_ccs - 1) * Expansion.WORKERS_PER_BASE
+			var extra_w: int = 1 if pers == "bulwark" else 0
+			if counts.get("Worker", 0) < Difficulty.of(player.difficulty).workers + bonus + extra_w:
 				return {"role": "Worker", "priority": 0}
 		"Barracks":
-			if counts.get("Infantry", 0) < 4:
+			var inf_floor: int = 2 if pers == "blitzkrieg" else 4
+			if counts.get("Infantry", 0) < inf_floor:
 				return {"role": "Infantry", "priority": 2}
+			var has_vf: bool = player.has_completed_structure("VehicleFactory")
+			if not has_vf and player.faction == "helix":
+				return {}
 			if counts.get("Hero", 0) == 0 and Factions.available(player, "Hero"):
-				return {"role": "Hero", "priority": 4}
+				return {"role": "Hero", "priority": 3 if pers == "spec_ops" else 4}
+			if pers == "spec_ops":
+				for role in ["RocketInfantry", "SniperInfantry", "AssaultInfantry"]:
+					if counts.get(role, 0) < 2 and Factions.available(player, role):
+						return {"role": role, "priority": 1}
 			# Rocket infantry answer both armor and aircraft.
 			var preferred = (
 				"RocketInfantry"
@@ -143,7 +155,28 @@ static func _choice(player, producer, counts, threats, sequence):
 			if counts.get("Infantry", 0) < Composition.infantry_target(player, threats):
 				return {"role": "Infantry", "priority": 2}
 		"VehicleFactory":
+			if pers == "bulwark":
+				var armor_ready: int = counts.get("Tank", 0) + counts.get("CombatRobot", 0) + counts.get("AdvancedTank", 0)
+				var heavy_cap: int = 1 if player.faction == "helix" else 2
+				if armor_ready >= 3 and counts.get("AdvancedTank", 0) < heavy_cap and Factions.available(player, "AdvancedTank"):
+					return {"role": "AdvancedTank", "priority": 1}
+				if armor_ready >= 3 and counts.get("RepairRobot", 0) < 2 and Factions.available(player, "RepairRobot"):
+					return {"role": "RepairRobot", "priority": 2}
+			elif pers == "blitzkrieg":
+				if counts.get("Tank", 0) < 5 and Factions.available(player, "Tank"):
+					return {"role": "Tank", "priority": 1}
 			return Composition.vehicle_choice(player, counts, threats, sequence)
 		"AircraftFactory":
+			var ground_armor: int = counts.get("Tank", 0) + counts.get("CombatRobot", 0)
+			if pers == "spec_ops" and ground_armor >= 3 and counts.get("SkyhookDropship", 0) == 0 and Factions.available(player, "SkyhookDropship"):
+				return {"role": "SkyhookDropship", "priority": 2}
+			if pers == "sky_marshal":
+				var stands = producer.stands_for_production() > 0
+				if stands and counts.get("Fighter", 0) < 2 and Factions.available(player, "Fighter"):
+					return {"role": "Fighter", "priority": 1}
+				if stands and counts.get("Bomber", 0) < 2 and Factions.available(player, "Bomber"):
+					return {"role": "Bomber", "priority": 2}
+				if counts.get("Helicopter", 0) < 3 and Factions.available(player, "Helicopter"):
+					return {"role": "Helicopter", "priority": 2}
 			return Composition.air_choice(player, producer, counts, threats)
 	return {}

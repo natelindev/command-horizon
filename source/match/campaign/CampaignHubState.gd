@@ -15,97 +15,295 @@ const FACTION_MUTATIONS = {
 	"bastion": {
 		"Infantry": {
 			"cost": 50,
-			"A": {"title": "Composite Vest", "hp_mult": 1.25, "speed_mult": 1.0, "damage_mult": 1.0},
-			"B": {"title": "Overpressure Rounds", "hp_mult": 1.0, "speed_mult": 1.12, "damage_mult": 1.25},
+			"A": {
+				"title": "Composite Vest",
+				"mechanic": "garrison_range_boost",
+				"desc": "+25% HP and +2.0 m weapon range while garrisoned.",
+				"hp_mult": 1.25,
+				"speed_mult": 1.0,
+				"damage_mult": 1.0,
+			},
+			"B": {
+				"title": "Overpressure Rounds",
+				"mechanic": "overpressure_stun_grenade",
+				"desc": "+25% damage, +12% speed, and overpressure AP stun grenade (+30% radius, 1.5 s stun).",
+				"hp_mult": 1.0,
+				"speed_mult": 1.12,
+				"damage_mult": 1.25,
+			},
 		},
 		"AssaultInfantry": {
 			"cost": 50,
-			"A": {"title": "Breach Shielding", "hp_mult": 1.2, "damage_mult": 1.0},
-			"B": {"title": "Flechette Magazine", "hp_mult": 1.0, "damage_mult": 1.25},
+			"A": {
+				"title": "Breach Shielding",
+				"mechanic": "frontal_breach_dr",
+				"desc": "+20% HP and -20% incoming damage from frontal attacks.",
+				"hp_mult": 1.2,
+				"damage_mult": 1.0,
+			},
+			"B": {
+				"title": "Flechette Magazine",
+				"mechanic": "flechette_bleed",
+				"desc": "+25% damage and flechette bleed (2.5 dmg/s for 3 s against infantry/light).",
+				"hp_mult": 1.0,
+				"damage_mult": 1.25,
+			},
 		},
 		"RocketInfantry": {
 			"cost": 50,
-			"A": {"title": "Tandem Booster", "range_bonus": 1.5, "damage_mult": 1.15},
-			"B": {"title": "Rapid Loader", "speed_mult": 1.15, "damage_mult": 1.1},
+			"A": {
+				"title": "Tandem Booster",
+				"mechanic": "tandem_range_booster",
+				"desc": "+1.5 m range (+2.0 m vs air) and +15% damage.",
+				"range_bonus": 1.5,
+				"damage_mult": 1.15,
+			},
+			"B": {
+				"title": "Rapid Loader",
+				"mechanic": "rapid_salvo_cd",
+				"desc": "+15% speed, +10% damage, and -15% Guided Salvo cooldown.",
+				"speed_mult": 1.15,
+				"damage_mult": 1.1,
+			},
 		},
 		"Tank": {
 			"cost": 75,
-			"A": {"title": "Chobham Skirt", "hp_mult": 1.2, "speed_mult": 0.95},
-			"B": {"title": "Autocannon Coax", "hp_mult": 1.0, "damage_mult": 1.2},
+			"A": {
+				"title": "Chobham Skirt",
+				"mechanic": "frontal_armor_skirt",
+				"desc": "+20% HP, -20% frontal damage taken, and slow immunity.",
+				"hp_mult": 1.2,
+				"speed_mult": 0.95,
+			},
+			"B": {
+				"title": "Autocannon Coax",
+				"mechanic": "phosphorus_coax_slow",
+				"desc": "+20% damage and white phosphorus coax (35% slow + burn for 2.5 s).",
+				"hp_mult": 1.0,
+				"damage_mult": 1.2,
+			},
 		},
 		"CombatRobot": {
 			"cost": 75,
-			"A": {"title": "Aegis Bulwark Plate", "hp_mult": 1.25},
-			"B": {"title": "Servo Overdrive", "speed_mult": 1.2, "damage_mult": 1.15},
+			"A": {
+				"title": "Aegis Bulwark Plate",
+				"mechanic": "walker_ooc_repair",
+				"desc": "+25% HP and out-of-combat hull auto-repair (3.5% HP/s).",
+				"hp_mult": 1.25,
+			},
+			"B": {
+				"title": "Servo Overdrive",
+				"mechanic": "walker_close_overdrive",
+				"desc": "+20% speed, +15% base damage, and +30% overdrive damage within 6 m.",
+				"speed_mult": 1.2,
+				"damage_mult": 1.15,
+			},
 		},
 		"AdvancedTank": {
 			"cost": 100,
-			"A": {"title": "Heavy Stabilizers", "hp_mult": 1.2, "range_bonus": 1.5},
-			"B": {"title": "Thermobaric Shells", "damage_mult": 1.25},
+			"A": {
+				"title": "Heavy Stabilizers",
+				"mechanic": "fast_anchor_repair",
+				"desc": "+20% HP, +1.5 m range, 0.6 s fast unanchor, and self-repair while anchored.",
+				"hp_mult": 1.2,
+				"range_bonus": 1.5,
+			},
+			"B": {
+				"title": "Thermobaric Shells",
+				"mechanic": "cluster_bomblets",
+				"desc": "+25% damage and cluster bomblets dealing 35% secondary splash within 3.5 m.",
+				"damage_mult": 1.25,
+			},
 		},
 	},
 	"helix": {
 		"Infantry": {
 			"cost": 50,
-			"A": {"title": "Phase Capacitor", "hp_mult": 1.2, "shields_bonus": 10.0},
-			"B": {"title": "Pulse Accelerator", "damage_mult": 1.25, "speed_mult": 1.1},
+			"A": {
+				"title": "Phase Capacitor",
+				"mechanic": "shielded_range_boost",
+				"desc": "+20% HP, +10 shields, and +1.5 m range while shields hold.",
+				"hp_mult": 1.2,
+				"shields_bonus": 10.0,
+			},
+			"B": {
+				"title": "Pulse Accelerator",
+				"mechanic": "sprint_shield_boost",
+				"desc": "+25% damage, +10% speed, and abilities recharge shields immediately.",
+				"damage_mult": 1.25,
+				"speed_mult": 1.1,
+			},
 		},
 		"AssaultInfantry": {
 			"cost": 50,
-			"A": {"title": "Arc Siphon", "shields_bonus": 15.0},
-			"B": {"title": "Overclocked Repeaters", "damage_mult": 1.25},
+			"A": {
+				"title": "Arc Siphon",
+				"mechanic": "shield_siphon_on_hit",
+				"desc": "+15 shields and restores 3 shields on every weapon hit.",
+				"shields_bonus": 15.0,
+			},
+			"B": {
+				"title": "Overclocked Repeaters",
+				"mechanic": "overclocked_sprint_fire",
+				"desc": "+25% damage and +20% fire rate during Combat Sprint.",
+				"damage_mult": 1.25,
+			},
 		},
 		"RocketInfantry": {
 			"cost": 50,
-			"A": {"title": "Ion Lens", "range_bonus": 1.5},
-			"B": {"title": "EMP Core", "damage_mult": 1.2},
+			"A": {
+				"title": "Ion Lens",
+				"mechanic": "ion_beam_focus",
+				"desc": "+1.5 m range and 2.2 s ion stall slow on light/heavy vehicles.",
+				"range_bonus": 1.5,
+			},
+			"B": {
+				"title": "EMP Core",
+				"mechanic": "shield_drain_emp",
+				"desc": "+20% damage and drains 12 enemy shields per hit.",
+				"damage_mult": 1.2,
+			},
 		},
 		"Tank": {
 			"cost": 75,
-			"A": {"title": "Harmonic Shell", "shields_bonus": 25.0},
-			"B": {"title": "Twin Focusing Array", "damage_mult": 1.2},
+			"A": {
+				"title": "Harmonic Shell",
+				"mechanic": "fast_shield_regen",
+				"desc": "+25 shields and reduces shield recharge delay to 2.0 s.",
+				"shields_bonus": 25.0,
+			},
+			"B": {
+				"title": "Twin Focusing Array",
+				"mechanic": "beam_damage_ramp",
+				"desc": "+20% damage and +15%/s focusing ramp (up to +45%) on locked targets.",
+				"damage_mult": 1.2,
+			},
 		},
 		"CombatRobot": {
 			"cost": 75,
-			"A": {"title": "Blink Matrix", "speed_mult": 1.2},
-			"B": {"title": "Lance Supercapacitor", "damage_mult": 1.22},
+			"A": {
+				"title": "Blink Matrix",
+				"mechanic": "phase_shift_evasion",
+				"desc": "+20% speed and 4 s phase evasion (-40% damage taken) after Phase Shift.",
+				"speed_mult": 1.2,
+			},
+			"B": {
+				"title": "Lance Supercapacitor",
+				"mechanic": "kill_shield_blink_reset",
+				"desc": "+22% damage; kills restore 40% shields and cut Phase Shift CD by 3 s.",
+				"damage_mult": 1.22,
+			},
 		},
 		"AdvancedTank": {
 			"cost": 100,
-			"A": {"title": "Mirror Lattice", "range_bonus": 2.0},
-			"B": {"title": "Prism Overdrive", "damage_mult": 1.25},
+			"A": {
+				"title": "Mirror Lattice",
+				"mechanic": "prism_chain_plus_two",
+				"desc": "+2.0 m range and arcs prism energy to +2 extra nearby targets.",
+				"range_bonus": 2.0,
+			},
+			"B": {
+				"title": "Prism Overdrive",
+				"mechanic": "prism_single_overheat",
+				"desc": "+25% damage and 1.7x single-target overheat focus on primary target.",
+				"damage_mult": 1.25,
+			},
 		},
 	},
 	"frontier": {
 		"Infantry": {
 			"cost": 50,
-			"A": {"title": "Scrap Flak Jacket", "hp_mult": 1.25, "speed_mult": 1.0},
-			"B": {"title": "Hot-Loaded Carbines", "hp_mult": 1.0, "damage_mult": 1.25, "speed_mult": 1.12},
+			"A": {
+				"title": "Scrap Flak Jacket",
+				"mechanic": "infantry_ooc_heal",
+				"desc": "+25% HP and out-of-combat field healing (3% HP/s).",
+				"hp_mult": 1.25,
+				"speed_mult": 1.0,
+			},
+			"B": {
+				"title": "Hot-Loaded Carbines",
+				"mechanic": "incendiary_hit",
+				"desc": "+25% damage, +12% speed, and incendiary burn (2.0 dmg/s for 3 s).",
+				"hp_mult": 1.0,
+				"damage_mult": 1.25,
+				"speed_mult": 1.12,
+			},
 		},
 		"AssaultInfantry": {
 			"cost": 50,
-			"A": {"title": "Welded Pauldrons", "hp_mult": 1.25},
-			"B": {"title": "Dragonbreath Shells", "damage_mult": 1.25},
+			"A": {
+				"title": "Welded Pauldrons",
+				"mechanic": "assault_flak_dr",
+				"desc": "+25% HP and -25% damage taken from splash and flak munitions.",
+				"hp_mult": 1.25,
+			},
+			"B": {
+				"title": "Dragonbreath Shells",
+				"mechanic": "dragonbreath_burn",
+				"desc": "+25% damage and dragonbreath burn (3.5 dmg/s for 4 s + 20% slow).",
+				"damage_mult": 1.25,
+			},
 		},
 		"RocketInfantry": {
 			"cost": 50,
-			"A": {"title": "Salvage Tube", "range_bonus": 1.5},
-			"B": {"title": "Shrapnel Warhead", "damage_mult": 1.2},
+			"A": {
+				"title": "Salvage Tube",
+				"mechanic": "stationary_ambush_opener",
+				"desc": "+1.5 m range and +35% opener damage after staying stationary 3 s.",
+				"range_bonus": 1.5,
+			},
+			"B": {
+				"title": "Shrapnel Warhead",
+				"mechanic": "shrapnel_splash_25m",
+				"desc": "+20% damage and 2.5 m shrapnel splash (40% AoE damage).",
+				"damage_mult": 1.2,
+			},
 		},
 		"Tank": {
 			"cost": 75,
-			"A": {"title": "Rollcage Armor", "hp_mult": 1.2},
-			"B": {"title": "Nitrous Injection", "speed_mult": 1.2},
+			"A": {
+				"title": "Rollcage Armor",
+				"mechanic": "driveby_wreck_scoop",
+				"desc": "+20% HP and auto-scoops nearby wrecks on drive-by.",
+				"hp_mult": 1.2,
+			},
+			"B": {
+				"title": "Nitrous Injection",
+				"mechanic": "bonus_vs_heavy_35",
+				"desc": "+20% speed and +35% damage against heavy armor.",
+				"speed_mult": 1.2,
+			},
 		},
 		"CombatRobot": {
 			"cost": 75,
-			"A": {"title": "Reinforced Chassis", "hp_mult": 1.25},
-			"B": {"title": "High-Yield Payload", "damage_mult": 1.3},
+			"A": {
+				"title": "Reinforced Chassis",
+				"mechanic": "detonation_emp_stun",
+				"desc": "+25% HP and 4 s EMP stun within 6 m on detonation.",
+				"hp_mult": 1.25,
+			},
+			"B": {
+				"title": "High-Yield Payload",
+				"mechanic": "eject_survivor_infantry",
+				"desc": "+30% detonation damage and ejects a survivor infantry on blast.",
+				"damage_mult": 1.3,
+			},
 		},
 		"AdvancedTank": {
 			"cost": 100,
-			"A": {"title": "Reinforced Gunwale", "hp_mult": 1.25},
-			"B": {"title": "Long-Tube Mortar", "range_bonus": 2.0, "damage_mult": 1.15},
+			"A": {
+				"title": "Reinforced Gunwale",
+				"mechanic": "passenger_heal_4hps",
+				"desc": "+25% HP and heals garrisoned infantry passengers by 4 HP/s.",
+				"hp_mult": 1.25,
+			},
+			"B": {
+				"title": "Long-Tube Mortar",
+				"mechanic": "mortar_reload_minus_30",
+				"desc": "+2.0 m range, +15% damage, and -30% mortar reload time.",
+				"range_bonus": 2.0,
+				"damage_mult": 1.15,
+			},
 		},
 	},
 }
@@ -356,8 +554,9 @@ func apply_to_campaign(game) -> void:
 	var doc: String = str(doctrines.get(fac, ""))
 	if not doc.is_empty() and human.technology != null and doc not in human.technology.completed:
 		human.technology.completed.append(doc)
+	var is_restoring: bool = bool(game.get("restoring"))
 	for unit in human.live_units():
-		apply_mutations_to_unit(unit, fac)
+		apply_mutations_to_unit(unit, fac, is_restoring)
 	if not game.has_meta("hub_mutations_connected"):
 		game.set_meta("hub_mutations_connected", true)
 		var listener := _HubMutationListener.new()
@@ -368,11 +567,13 @@ func apply_to_campaign(game) -> void:
 		game.add_child(listener)
 
 
-func apply_mutations_to_unit(unit, fac: String) -> void:
-	_apply_equipped_dict(unit, fac, equipped_mutations.get(fac, {}))
+func apply_mutations_to_unit(unit, fac: String, preserve_current: bool = false) -> void:
+	_apply_equipped_dict(unit, fac, equipped_mutations.get(fac, {}), preserve_current)
 
 
-static func _apply_equipped_dict(unit, fac: String, equipped: Dictionary) -> void:
+static func _apply_equipped_dict(
+	unit, fac: String, equipped: Dictionary, preserve_current: bool = false
+) -> void:
 	if not is_instance_valid(unit) or unit.has_meta("hub_mutation_applied"):
 		return
 	var role: String = str(unit.get("type"))
@@ -383,11 +584,20 @@ static func _apply_equipped_dict(unit, fac: String, equipped: Dictionary) -> voi
 	if not slot_def.has(branch):
 		return
 	var spec: Dictionary = slot_def[branch]
+	var mechanic: String = str(spec.get("mechanic", ""))
+	var preserve: bool = (
+		preserve_current
+		or ("_match" in unit and unit._match != null and bool(unit._match.get("restoring")))
+	)
 	unit.set_meta("hub_mutation_applied", branch)
+	unit.set_meta("hub_mutation_mechanic", mechanic)
+	unit.set_meta("hub_mutation_faction", fac)
+	unit.set_meta("hub_mutation_role", role)
 	if spec.has("hp_mult") and unit.hp_max != null:
 		var mult: float = float(spec.hp_mult)
 		unit.hp_max = float(unit.hp_max) * mult
-		unit.hp = float(unit.hp) * mult
+		if not preserve:
+			unit.hp = float(unit.hp) * mult
 		if unit.base_hp_max != null:
 			unit.base_hp_max = float(unit.base_hp_max) * mult
 	if spec.has("damage_mult") and unit.attack_damage != null:
@@ -400,8 +610,11 @@ static func _apply_equipped_dict(unit, fac: String, equipped: Dictionary) -> voi
 			mv.speed = float(mv.speed) * float(spec.speed_mult)
 	if spec.has("shields_bonus") and "shield_component" in unit and unit.shield_component != null:
 		var cap: float = float(unit.shields_max) + float(spec.shields_bonus)
+		var old_shields: float = float(unit.shields)
 		unit.shield_component.set_capacity(cap)
-		unit.shields = cap
+		unit.shields = old_shields if preserve else cap
+	if mechanic == "fast_shield_regen" and "shield_component" in unit and unit.shield_component != null:
+		unit.shield_component.recharge_delay = 2.0
 
 
 func record_debrief(game) -> void:

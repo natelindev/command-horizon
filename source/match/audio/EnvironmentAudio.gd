@@ -18,22 +18,7 @@ var _combat_left = 0.0
 var _scan_left = 0.0
 
 
-static func region_for(map_path, mission_id = ""):
-	if map_path == "res://source/match/maps/HeroTheater.tscn":
-		# One scene hosts several authored environments; its filename cannot select a bed.
-		var story = load("res://source/match/campaign/CampaignCatalog.gd").stories().get(
-			mission_id, {}
-		)
-		return (
-			{
-				"city": "industrial",
-				"spire": "industrial",
-				"tunnels": "industrial",
-				"ford": "coastal",
-				"desert": "desert"
-			}
-			. get(story.get("biome", ""), "")
-		)
+static func region_for(map_path, _mission_id = ""):
 	var authored = preload("res://source/match/maps/terrain/BattlefieldRegistry.gd").layout(
 		map_path
 	)

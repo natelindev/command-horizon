@@ -435,6 +435,53 @@ func _execute_ability(unit, units, point: Vector3, target, intent: Dictionary) -
 		)
 		if ok:
 			return true
+	if (
+		point.is_finite()
+		and ability_id
+		not in [
+			"field_trench",
+			"field_wire",
+			"tank_mine",
+			"field_barricade",
+			"scrap_barricade",
+			"field_bunker",
+			"field_tank_trap",
+			"scrap_mine",
+			"dismantle_barrier",
+			"sweep_mines"
+		]
+	):
+		var mobile_casters = ordered.filter(
+			func(u):
+				if (
+					not is_instance_valid(u)
+					or not ("movement_speed" in u)
+					or u.movement_speed <= 0.0
+					or u.get_node_or_null("Movement") == null
+					or u.abilities == null
+				):
+					return false
+				var ab = u.abilities.get_ability(ability_id)
+				if ab == null or ab.range <= 0.0 or not ab.is_ready():
+					return false
+				return u.abilities.availability_issue(ability_id).is_empty()
+		)
+		if not mobile_casters.is_empty():
+			mobile_casters.sort_custom(
+				func(a, b):
+					var left = ((a.global_position - point) * Vector3(1, 0, 1)).length_squared()
+					var right = ((b.global_position - point) * Vector3(1, 0, 1)).length_squared()
+					if not is_equal_approx(left, right):
+						return left < right
+					return session.id_for(a).naturalnocasecmp_to(session.id_for(b)) < 0
+			)
+			var mover = mobile_casters[0]
+			var target_id: String = session.id_for(target) if is_instance_valid(target) else ""
+			var cma = load("res://source/match/units/actions/CastMoveAction.gd").new(
+				ability_id, point, target_id, target
+			)
+			mover.issue_manual_order(cma)
+			return true
 	return false
 
 

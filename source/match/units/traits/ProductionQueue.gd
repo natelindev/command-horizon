@@ -401,6 +401,27 @@ func _finalize_production(former_queue_element, launch, placements = []):
 		var rally_point = _unit.find_child("RallyPoint")
 		if rally_point != null:
 			MatchSignals.navigate_unit_to_rally_point.emit(produced_unit, rally_point)
+	var role: String = BastionCatalog.type_from_path(former_queue_element.unit_prototype.resource_path)
+	if (
+		role != "Hero"
+		and _unit.player.faction == "frontier"
+		and _unit.type in ["Barracks", "VehicleFactory"]
+		and _unit._match != null
+		and _unit.player.has_meta("wasteland_mobilization_until")
+		and _unit._match.simulation_time < float(_unit.player.get_meta("wasteland_mobilization_until", -1.0))
+		and _unit.player.population(true) < BastionCatalog.POPULATION_LIMIT
+	):
+		var inf_path: String = Factions.scene_path("frontier", "Infantry")
+		var bonus_proto = load(inf_path) if not inf_path.is_empty() else null
+		if bonus_proto != null:
+			var bonus_unit = bonus_proto.instantiate()
+			var bonus_placement: Transform3D = placements[placements.size() - 1]
+			bonus_placement.origin += Vector3(0.65, 0.0, 0.65)
+			MatchSignals.setup_and_spawn_unit.emit(bonus_unit, bonus_placement, _unit.player)
+			MatchSignals.unit_production_finished.emit(bonus_unit, _unit)
+			var rally_point = _unit.find_child("RallyPoint")
+			if rally_point != null:
+				MatchSignals.navigate_unit_to_rally_point.emit(bonus_unit, rally_point)
 
 
 func _batch_placements(element, launch) -> Array:

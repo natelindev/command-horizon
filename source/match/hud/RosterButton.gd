@@ -202,13 +202,14 @@ func _make_custom_tooltip(for_text):
 			details.accessibility_description = for_text
 			box.add_child(details)
 			continue
+		var line_text: String = lines[index] if index < lines.size() else ""
 		if index == 1 and get_meta("armed", false):
 			var description = InlineIcons.label(14)
 			description.custom_minimum_size.x = minf(370, get_viewport_rect().size.x - 48)
 			description.text = (
-				InlineIcons.icon(InlineIcons.WEAPONS) + " " + InlineIcons.escape(tr(lines[1]))
+				InlineIcons.icon(InlineIcons.WEAPONS) + " " + InlineIcons.escape(tr(line_text))
 			)
-			description.accessibility_description = tr(lines[1])
+			description.accessibility_description = tr(line_text)
 			box.add_child(description)
 			continue
 		var label = Label.new()
@@ -218,7 +219,27 @@ func _make_custom_tooltip(for_text):
 		label.add_theme_color_override(
 			"font_color", Color("a9b4b3") if index == 1 else Color("eee8da")
 		)
-		label.text = lines[index] if index < 2 else "\n".join(lines.slice(2))
+		label.text = line_text
 		label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		box.add_child(label)
+	panel.tree_entered.connect(_anchor_tooltip.bind(panel), CONNECT_DEFERRED | CONNECT_ONE_SHOT)
 	return panel
+
+
+func _anchor_tooltip(panel: Control) -> void:
+	if not is_inside_tree() or not is_instance_valid(panel):
+		return
+	var tree := get_tree()
+	if tree == null:
+		return
+	var win := panel.get_window()
+	if win == null or win == tree.root or not win.is_embedded():
+		return
+	var menus := get_viewport().find_child("UnitMenus", true, false) as Control
+	if not is_instance_valid(menus) or not menus.is_visible_in_tree():
+		return
+	var top_canvas := menus.get_global_rect().position.y
+	var top_px := (get_viewport().get_final_transform() * Vector2(0.0, top_canvas)).y
+	var max_y := roundi(top_px - float(win.size.y) - 8.0)
+	if max_y >= 8 and win.position.y > max_y:
+		win.position.y = max_y

@@ -58,7 +58,11 @@ var _profile_us := PackedInt64Array([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0])
 func _ready():
 	if DisplayServer.get_name() != "headless" and RenderingServer.get_rendering_device() != null:
 		_native = _native_loader.create()
-	if _native == null or "--disable-unit-batching" in OS.get_cmdline_user_args():
+	if (
+		_native == null
+		or "--disable-unit-batching" in OS.get_cmdline_user_args()
+		or (get_parent() != null and get_parent().has_meta("disable_unit_batching"))
+	):
 		set_process(false)
 		set_physics_process(false)
 		return
@@ -208,7 +212,21 @@ func _restore_mesh(source: MeshInstance3D):
 		)
 
 
+func _should_skip_unit(unit) -> bool:
+	if not is_instance_valid(unit):
+		return true
+	if unit.process_mode == Node.PROCESS_MODE_DISABLED:
+		return true
+	if unit.has_meta("skip_unit_batching"):
+		return true
+	if get_parent() != null and get_parent().has_meta("disable_unit_batching"):
+		return true
+	return false
+
+
 func _queue_unit(unit):
+	if _should_skip_unit(unit):
+		return
 	_pending[unit] = true
 	if not _flush_queued:
 		_flush_queued = true
@@ -220,13 +238,13 @@ func _flush_units():
 	var pending := _pending.keys()
 	_pending.clear()
 	for unit in pending:
-		if is_instance_valid(unit) and unit.is_inside_tree() and not _units.has(unit):
+		if not _should_skip_unit(unit) and unit.is_inside_tree() and not _units.has(unit):
 			_add_unit(unit)
 	_upload_poses()
 
 
 func _add_unit(unit):
-	if _units.has(unit):
+	if _units.has(unit) or _should_skip_unit(unit):
 		return
 	# Concealment replaces each articulated surface while keeping its animation.
 	# The shared opaque palette cannot represent per-unit transparent materials.
@@ -466,6 +484,12 @@ func clear_hit_pulse(geometry, material):
 	if _units.has(unit) and _units[unit].pulse_material == material:
 		_units[unit].pulse_material = null
 		_update_native_pulse(_units[unit])
+
+
+func unbatch_unit(unit) -> void:
+	_pending.erase(unit)
+	if _units.has(unit):
+		_invalidate(unit, false)
 
 
 func _unit_exiting(unit):

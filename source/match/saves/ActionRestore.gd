@@ -76,10 +76,16 @@ func _instantiate(kind, state, refs):
 		"EngineeringAction":
 			return script.new(state.operation, state.point, state.angle, state.reservation)
 		"CastMoveAction":
+			var pursuit = (
+				entities.get(state.target_unit_id, null)
+				if not str(state.target_unit_id).is_empty()
+				else null
+			)
 			return script.new(
 				state.ability_id,
 				state.target_point if state.target_point != null else Vector3.INF,
-				state.target_unit_id
+				state.target_unit_id,
+				pursuit
 			)
 		"CollectTacticalCargo":
 			return script.new(target) if target != null else null

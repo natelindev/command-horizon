@@ -688,7 +688,13 @@ func _review_research_states(human, label, catalog):
 	human.resource_a = 0
 	menus._research_panel.refresh()
 	await _shot(label + "-research-unaffordable")
-	human.resource_a = funds
+	human.technology.active = ""
+	human.technology.left = -1.0
+	human.technology.paid.clear()
+	human.technology.queued.clear()
+	human.coordination_left = 0.0
+	human.resource_a = maxi(funds, 1000)
+	human.resource_b = maxi(human.resource_b, 1000)
 
 
 func _research_geometry(panel):

@@ -32,7 +32,7 @@ func _run():
 	DirAccess.remove_absolute(archive)
 	DirAccess.remove_absolute(save_path)
 	print("Speech regression: %d failures" % errors.size())
-	quit(0 if errors.is_empty() else 1)
+	await root.get_node("Globals").quit_game(0 if errors.is_empty() else 1)
 
 
 func _attach_voice():
@@ -353,11 +353,10 @@ func _production_speech():
 	if job == null:
 		return false
 	_check(
-		voice.current.get("event") == EVENTS.UNIT_PRODUCTION_STARTED,
-		"Paid queue lacked training line"
+		voice.current.is_empty(),
+		"Paid queue unexpectedly emitted training speech"
 	)
 	queue._process(job.time_left)
-	voice._process(3)
 	_check(
 		(
 			_units(human, "Worker").size() == before_count + 1
@@ -366,5 +365,5 @@ func _production_speech():
 		"Actual completed production lacked unit-ready line"
 	)
 	await _frames(2)
-	print("PASS actual paid production emits Training and Unit ready with shared subtitles")
+	print("PASS actual paid production suppresses Training and emits Unit ready")
 	return true

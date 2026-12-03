@@ -7,12 +7,13 @@ const CLEARANCE_SECONDS = 12.0
 var convoy = []
 var responses = [-1.0, -1.0, -1.0]
 var resolved = [false, false, false]
-var progress_path = Progress.PATH
 var progress_error = ""
 var _enemy
 
 
 func _ready():
+	if progress_path.is_empty():
+		progress_path = Progress.PATH
 	super()
 	var opponents = get_tree().get_nodes_in_group("players").filter(
 		func(p): return p != _get_human_player()

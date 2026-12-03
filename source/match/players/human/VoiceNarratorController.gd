@@ -129,11 +129,6 @@ func _on_unit_died(unit):
 		_handle_event(EVENTS.UNIT_LOST)
 
 
-func _on_production_started(_unit_prototype, producer_unit):
-	if producer_unit.player == _player:
-		_handle_event(EVENTS.UNIT_PRODUCTION_STARTED)
-
-
 func _on_production_finished(unit, producer_unit):
 	if producer_unit.player == _player:
 		_voice.say_unit(unit, "ready")

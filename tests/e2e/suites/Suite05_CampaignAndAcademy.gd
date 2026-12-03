@@ -725,6 +725,12 @@ func _test_f23_t2_02(h: E2EHarness) -> Dictionary:
 
 func _test_f23_t2_03(h: E2EHarness) -> Dictionary:
 	await _snapshot_roundtrip(h, await _start_mission(h, "supply_line"), false, "supply_line")
+	await h.advance_frames(30, true)
+	var restored: Node = h.autoload("Globals").get_tree().current_scene
+	h.check(
+		is_instance_valid(restored) and not bool(restored.get("finished")),
+		"Restored supply_line mission ended prematurely after 30 post-restore frames"
+	)
 	return h.result()
 
 

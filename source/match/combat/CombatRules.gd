@@ -21,6 +21,7 @@ const MULTIPLIERS = {
 	"Heavy cannon": [0.35, 0.9, 1.3, 0.8],
 	"Precision rail": [0.6, 1.0, 1.4, 0.8],
 	"Anti-armor lance": [0.3, 0.8, 2.0, 0.5],
+	"Phase lance": [0.3, 0.8, 1.8, 0.5],
 	"Strike missile": [0.75, 1.0, 1.0, 0.6],
 	"Anti-air": [1.0, 1.0, 1.0, 1.0],
 	"Infantry SAM": [0.0, 0.85, 0.0, 0.0],
@@ -29,6 +30,7 @@ const MULTIPLIERS = {
 	"Loitering munition": [0.6, 1.3, 1.5, 1.2],
 	"Flak": [1.0, 1.0, 1.0, 1.0],
 	"Siege cannon": [1.6, 1.3, 1.2, 1.4],
+	"Mortar shell": [1.3, 1.1, 1.0, 1.6],
 	"Prism beam": [0.8, 1.0, 1.3, 1.0],
 	"Demolition charge": [1.0, 1.0, 1.0, 1.5],
 }
@@ -96,9 +98,46 @@ static func can_target(source, target, forced = false):
 		return false
 	if PowerGrid.turret_disabled(source) or not _harvester_target(source, target):
 		return false
+	if _wasteland_smoke_blocks_sight(source, target):
+		return false
 	if source is Unit:
 		return _unit_can_target(source, target, forced)
 	return _generic_can_target(source, target, forced)
+
+
+static func _wasteland_smoke_blocks_sight(source, target) -> bool:
+	if (
+		not source is Node3D
+		or not target is Node3D
+		or not source.is_inside_tree()
+		or not "player" in source
+		or not "player" in target
+		or source.player == null
+		or target.player == null
+		or Players.allied(source.player, target.player)
+		or _airborne(source)
+		or _airborne(target)
+	):
+		return false
+	var start: Vector3 = source.global_position * Vector3(1, 0, 1)
+	var end: Vector3 = target.global_position * Vector3(1, 0, 1)
+	if start.distance_squared_to(end) <= 6.25:
+		return false
+	for manager in source.get_tree().get_nodes_in_group("active_wasteland_smokes"):
+		if not manager.is_active("wasteland_smoke"):
+			continue
+		if Players.allied(manager.unit.player, source.player):
+			continue
+		var smoke = manager.get_ability("wasteland_smoke")
+		if smoke.active_left <= 0.0:
+			continue
+		var center: Vector3 = smoke.effect_position * Vector3(1, 0, 1)
+		if (
+			Geometry3D.get_closest_point_to_segment(center, start, end).distance_squared_to(center)
+			<= smoke.radius * smoke.radius
+		):
+			return true
+	return false
 
 
 static func _unit_can_target(source: Unit, target, forced: bool) -> bool:
@@ -150,6 +189,8 @@ static func commander_disabled(source) -> bool:
 
 
 static func _unit_commander_disabled(source: Unit) -> bool:
+	if "_stun_left" in source and source._stun_left > 0.0:
+		return true
 	return (
 		source._match != null
 		and source._match.commander_support != null
@@ -293,13 +334,27 @@ static func damage_facts(source) -> DamageFacts:
 	facts.player = source.player
 	facts.role = source.type
 	facts.faction = (
-		source.player.faction if facts.role == "CombatRobot" and "faction" in source.player else ""
+		source.player.faction
+		if facts.role in ["CombatRobot", "AdvancedTank"] and "faction" in source.player
+		else ""
 	)
 	facts.mode = (
 		source.weapon_mode
-		if facts.role == "CombatRobot" and facts.faction == "helix" and "weapon_mode" in source
+		if (
+			((facts.role == "CombatRobot" and facts.faction == "helix") or (facts.role == "AdvancedTank" and facts.faction == "frontier"))
+			and "weapon_mode" in source
+		)
 		else ""
 	)
+	if (
+		facts.role == "AdvancedTank"
+		and facts.faction == "frontier"
+		and facts.mode == ""
+		and "abilities" in source
+		and source.abilities != null
+		and source.abilities.is_active("mortar_mode")
+	):
+		facts.mode = "mortar"
 	facts.profile = profile
 	facts.ballistic = _ballistic_weapon(source)
 	facts.damage = float(source.attack_damage)
@@ -329,15 +384,19 @@ static func damage_with_facts(facts: DamageFacts, target) -> float:
 		profile = "Anti-air"
 	elif facts.role == "CombatRobot" and facts.faction == "helix":
 		profile = "Anti-armor lance"
+	elif facts.role == "AdvancedTank" and facts.faction == "frontier" and facts.mode == "mortar":
+		profile = "Mortar shell"
 	elif facts.role == "RocketInfantry" and airborne:
 		profile = "Infantry SAM"
 	if not MULTIPLIERS.has(profile):
 		return 0.0
-	var factor: float = target.signature.damage_factor() if target.signature != null else 1.0
+	var factor: float = target.signature.damage_factor() if ("signature" in target and target.signature != null) else 1.0
 	if facts.has_origin:
 		factor *= ruin_cover_factor(facts.origin, target, profile)
 	factor *= smoke_damage_factor(target)
 	factor *= target_flare_damage_factor(target)
+	if target.has_meta("armor_debuff"):
+		factor *= 1.0 + float(target.get_meta("armor_debuff", 0.0))
 
 	if (
 		"abilities" in target
@@ -394,6 +453,27 @@ static func damage_with_facts(facts: DamageFacts, target) -> float:
 		and profile in ["Rifle", "Assault rifle", "Autocannon"]
 	):
 		factor *= 0.75
+	var live_src = facts.source.shooter() if (is_instance_valid(facts.source) and facts.source.has_method("shooter")) else facts.source
+	if is_instance_valid(live_src) and live_src is Object:
+		var mech: String = str(live_src.get_meta("hub_mutation_mechanic", ""))
+		if (
+			mech == "walker_close_overdrive"
+			and live_src is Node3D
+			and target is Node3D
+			and live_src.global_position_yless.distance_to(target.global_position_yless) <= 6.0
+		):
+			factor *= 1.3
+		elif mech == "beam_damage_ramp" and "_ramp_seconds" in live_src:
+			factor *= 1.0 + minf(0.45, float(live_src._ramp_seconds) * 0.15)
+		elif mech == "prism_single_overheat":
+			if "aim_target" in live_src and target == live_src.aim_target:
+				factor *= 1.7
+			else:
+				factor *= 0.25
+		elif mech == "bonus_vs_heavy_35" and armor == 2:
+			factor *= 1.35
+		if live_src.get_meta("ambush_opener_ready", false):
+			factor *= 1.35
 	return facts.damage * MULTIPLIERS[profile][armor] * factor
 
 
@@ -508,7 +588,8 @@ static func range_for(source, target):
 	):
 		return minf(6.5, source.attack_range)
 	if source.type == "RocketInfantry" and _airborne(target):
-		return minf(INFANTRY_SAM_RANGE, source.attack_range)
+		var sam_r: float = INFANTRY_SAM_RANGE + (2.0 if source.get_meta("hub_mutation_mechanic", "") == "tandem_range_booster" else 0.0)
+		return minf(sam_r, source.attack_range)
 	var tech_range = 0.0
 	if (
 		source.type == "Tank"
@@ -518,9 +599,16 @@ static func range_for(source, target):
 		and "tank_stabilizers" in source.player.technology.completed
 	):
 		tech_range += 1.5
+	var mech_range = 0.0
+	var src_mech: String = str(source.get_meta("hub_mutation_mechanic", ""))
+	if src_mech == "garrison_range_boost" and source.has_meta("garrison_host"):
+		mech_range += 2.0
+	elif src_mech == "shielded_range_boost" and "shields" in source and float(source.shields) > 0.0:
+		mech_range += 1.5
 	return (
 		source.attack_range
 		+ tech_range
+		+ mech_range
 		+ high_ground_range_bonus(source, target)
 		+ (target.radius if target.is_in_group("neutral_buildings") else 0.0)
 		+ (
@@ -629,8 +717,16 @@ static func profile_for(unit):
 	if not is_instance_valid(unit):
 		return ""
 	if unit.type == "Hero" and unit.player.faction == "helix":
-		return "Anti-armor lance"
+		return "Phase lance"
 	if unit.type == "AdvancedTank":
+		if (
+			unit.player.faction == "frontier"
+			and (
+				("weapon_mode" in unit and unit.weapon_mode == "mortar")
+				or ("abilities" in unit and unit.abilities != null and unit.abilities.is_active("mortar_mode"))
+			)
+		):
+			return "Mortar shell"
 		return {"bastion": "Siege cannon", "helix": "Prism beam", "frontier": "Autocannon"}.get(
 			unit.player.faction, "Precision rail"
 		)

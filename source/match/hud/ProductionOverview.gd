@@ -237,6 +237,7 @@ func _update(key, item):
 	var count = key.get_node("Count")
 	count.text = str(item.jobs) if item.jobs > 1 else ""
 	var is_idle: bool = bool(item.get("idle", false))
+	key.modulate = Color(1.0, 1.0, 1.0, 0.65) if is_idle else Color.WHITE
 	var idle_lbl = key.get_node_or_null("IdleBadge")
 	if is_instance_valid(idle_lbl):
 		idle_lbl.visible = is_idle

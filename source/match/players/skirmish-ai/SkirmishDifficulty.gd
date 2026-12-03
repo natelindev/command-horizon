@@ -132,6 +132,10 @@ static func name_of(level):
 	return NAMES[clamp_level(level)]
 
 
+static func normalize_personality(value: String) -> String:
+	return value if value in PERSONALITIES else "balanced"
+
+
 static func army_cap(level, seconds):
 	# Mobile units the commander will keep ordered or fielded; 0 means uncapped.
 	var profile = of(level)

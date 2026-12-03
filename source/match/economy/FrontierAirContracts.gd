@@ -3,7 +3,7 @@ extends Node
 
 ## The Scrap Yard hires loaded aircraft from outside the battlefield. Contracts
 ## buy one controllable sortie; no Frontier airfield or rearming is implied.
-const ROLES = ["Helicopter", "Fighter", "Bomber"]
+const ROLES = ["Helicopter", "Fighter", "Bomber", "SkyhookDropship"]
 const COOLDOWN = 20.0
 const FUEL_SECONDS = 90.0
 const Factions = preload("res://source/match/FactionCatalog.gd")
@@ -64,7 +64,8 @@ func hire(role: String):
 	var game = player.find_parent("Match")
 	var cost = Factions.cost(player, role)
 	var unit = load(Factions.scene_path(player.faction, role)).instantiate()
-	Sortie.attach(unit, {"fuel_left": FUEL_SECONDS, "departing": false, "exit": arrival.exit})
+	if role != "SkyhookDropship":
+		Sortie.attach(unit, {"fuel_left": FUEL_SECONDS, "departing": false, "exit": arrival.exit})
 	player.resource_a -= cost.resource_a
 	player.resource_b -= cost.resource_b
 	cooldown_left = COOLDOWN
@@ -122,7 +123,7 @@ func _entry(role: String) -> Dictionary:
 	candidates.sort_custom(
 		func(a, b): return a.point.distance_squared_to(home) < b.point.distance_squared_to(home)
 	)
-	var height = 3.5 if role == "Helicopter" else 5.2
+	var height = 3.5 if role in ["Helicopter", "SkyhookDropship"] else 5.2
 	for candidate in candidates:
 		var point = candidate.point
 		point.y = game.map.height_at(Vector2(point.x, point.z)) + height

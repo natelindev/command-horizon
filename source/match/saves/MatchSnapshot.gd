@@ -137,24 +137,47 @@ func capture(game, at_fixed_boundary = false):
 		]
 	)
 	settings.players = []
+	if "tactical_doctrine" in game.settings and str(game.settings.tactical_doctrine) != "balanced":
+		settings.tactical_doctrine = str(game.settings.tactical_doctrine)
+	if "victory_mode" in game.settings and str(game.settings.victory_mode) != "annihilation":
+		settings.victory_mode = str(game.settings.victory_mode)
 	if not game.settings.scenario.is_empty():
 		settings.scenario = game.settings.scenario.duplicate(true)
+	var conquest_modifiers = _capture_conquest_modifiers(game)
+	if not conquest_modifiers.is_empty():
+		settings.conquest_modifiers = conquest_modifiers
 	for player in game.settings.players:
-		settings.players.append(
-			_properties(
-				player,
-				[
-					"color",
-					"controller",
-					"spawn_index_offset",
-					"faction",
-					"difficulty",
-					"spawn_index",
-					"team"
-				]
-			)
+		var side_entry = _properties(
+			player,
+			[
+				"color",
+				"controller",
+				"spawn_index_offset",
+				"faction",
+				"difficulty",
+				"spawn_index",
+				"team"
+			]
 		)
+		if "handicap" in player and not is_equal_approx(float(player.handicap), 1.0):
+			side_entry.handicap = clampf(float(player.handicap), 0.75, 1.5)
+		if "personality" in player and str(player.personality) != "balanced":
+			side_entry.personality = str(player.personality)
+		settings.players.append(side_entry)
 	var camera = game.get_node("IsometricCamera3D")
+	var camera_data: Dictionary = {
+		"position": camera.position,
+		"rotation": camera.rotation,
+		"size": camera.size
+	}
+	if "_bookmarks" in camera and camera._bookmarks is Dictionary and not camera._bookmarks.is_empty():
+		var bookmarks := {}
+		for bk in camera._bookmarks:
+			var bk_key := str(bk)
+			if bk_key in ["1", "2", "3", "4"] and camera._bookmarks[bk] is Vector3:
+				bookmarks[bk_key] = camera._bookmarks[bk]
+		if not bookmarks.is_empty():
+			camera_data["bookmarks"] = bookmarks
 	var result = {
 		"snapshot_version": VERSION,
 		"map_revision":
@@ -167,7 +190,7 @@ func capture(game, at_fixed_boundary = false):
 		"units_produced": game.units_produced,
 		"battle_record": game.battle_record.capture(),
 		"repair_elapsed": game.repair_service._elapsed,
-		"camera": {"position": camera.position, "rotation": camera.rotation, "size": camera.size},
+		"camera": camera_data,
 		"players": [],
 		"units": [],
 		"resources": [],
@@ -202,6 +225,15 @@ func capture(game, at_fixed_boundary = false):
 		"hero_beacons": _capture_hero_beacons(game),
 		"campaign_scenario": _capture_campaign_scenario(game),
 	}
+	if "victory_mode" in game.settings and str(game.settings.victory_mode) == "relay_domination":
+		var scores = {}
+		if "relay_scores" in game and game.relay_scores is Dictionary:
+			for tk in game.relay_scores:
+				scores[str(tk)] = int(game.relay_scores[tk])
+		result.relay_scores = scores
+		result._relay_drain_accum = (
+			float(game._relay_drain_accum) if "_relay_drain_accum" in game else 0.0
+		)
 	if not obstacles.is_empty():
 		result.obstacles = []
 		for obstacle in obstacles:
@@ -251,7 +283,7 @@ func capture(game, at_fixed_boundary = false):
 	if has_scenario:
 		if game.map.has_method("capture_state"):
 			result.mission = game.map.capture_state(_reference)
-	elif settings.mission_id == "command_horizon":
+	elif settings.mission_id == "command_horizon" and not has_scenario:
 		result.mission = _properties(
 			game,
 			[
@@ -273,7 +305,7 @@ func capture(game, at_fixed_boundary = false):
 		result.mission.relay = _properties(game.map.relay, ["progress", "contested"])
 		result.mission.relay.owner = _reference(game.map.relay.captured_by)
 		result.mission.relay.candidate = _reference(game.map.relay.candidate)
-	elif settings.mission_id == "broken_foundry":
+	elif settings.mission_id == "broken_foundry" and not has_scenario:
 		result.mission = _properties(
 			game, ["alarm", "hold_seconds", "command_left", "response_left", "response_done"]
 		)
@@ -285,7 +317,7 @@ func capture(game, at_fixed_boundary = false):
 		result.mission.relay = _properties(game.map.relay, ["progress", "contested"])
 		result.mission.relay.owner = _reference(game.map.relay.captured_by)
 		result.mission.relay.candidate = _reference(game.map.relay.candidate)
-	elif settings.mission_id == "supply_line":
+	elif settings.mission_id == "supply_line" and not has_scenario:
 		result.mission = {
 			"convoy": [],
 			"responses": game.responses.duplicate(),
@@ -300,7 +332,7 @@ func capture(game, at_fixed_boundary = false):
 					"delivered": entry.delivered
 				}
 			)
-	elif settings.mission_id == "first_orders":
+	elif settings.mission_id == "first_orders" and not has_scenario:
 		result.mission = _properties(
 			game,
 			[
@@ -317,7 +349,7 @@ func capture(game, at_fixed_boundary = false):
 		result.mission.relay = _properties(game.relay, ["progress", "contested"])
 		result.mission.relay.owner = _reference(game.relay.captured_by)
 		result.mission.relay.candidate = _reference(game.relay.candidate)
-	elif settings.mission_id == "split_signal":
+	elif settings.mission_id == "split_signal" and not has_scenario:
 		result.mission = _properties(
 			game,
 			[
@@ -334,7 +366,7 @@ func capture(game, at_fixed_boundary = false):
 		result.mission.relays = game.map.capture_state(_reference).relays
 	elif game.map.has_method("capture_state"):
 		result.mission = game.map.capture_state(_reference)
-	if Campaigns.is_story(settings.mission_id) and not has_scenario:
+	if Campaigns.is_story(settings.mission_id) and not has_scenario and game.has_method("capture_operation"):
 		result.mission = game.capture_operation(_reference)
 	if "points_of_interest" in game.map:
 		result.mission.points_of_interest = game.map.points_of_interest.map(
@@ -540,6 +572,17 @@ func _action(action, depth = 0):
 		_fail("Unsupported active action: " + kind)
 		return {}
 	var state = _properties(action, ACTION_FIELDS[kind])
+	if kind == "CastMoveAction":
+		if (
+			action._pursuit_target == null
+			and not str(state.get("target_unit_id", "")).is_empty()
+			and action.is_inside_tree()
+		):
+			action._resolve_target()
+		if not str(state.get("target_unit_id", "")).is_empty() or is_instance_valid(
+			action._pursuit_target
+		):
+			state["target_unit_id"] = _reference(action._pursuit_target)
 	for key in state:
 		if state[key] is Vector3 and not state[key].is_finite():
 			state[key] = null  # Explicit not-yet-known position sentinel.
@@ -670,6 +713,95 @@ func _capture_campaign_scenario(game) -> Dictionary:
 		if game.campaign_scenario is Dictionary:
 			return game.campaign_scenario.duplicate(true)
 	return {}
+
+
+func _capture_conquest_modifiers(game) -> Dictionary:
+	var runtime = game.get_node_or_null("ConquestRuntime")
+	var raw: Dictionary = (
+		game.get_meta("conquest_modifiers")
+		if game.has_meta("conquest_modifiers") and game.get_meta("conquest_modifiers") is Dictionary
+		else {}
+	)
+	if raw.is_empty() and runtime == null and not game.has_meta("conquest_state"):
+		return {}
+	var totals_dict: Dictionary = {}
+	if runtime != null and runtime.get("totals") is Dictionary:
+		totals_dict = runtime.get("totals")
+	elif not raw.is_empty():
+		totals_dict = raw
+	var enemy_scale_val = runtime.get("enemy_scale") if runtime != null else null
+	var enemy_hp_default: float = maxf(1.0, float(enemy_scale_val)) if enemy_scale_val != null else 1.0
+	var out: Dictionary = {
+		"hp_mult": clampf(float(raw.get("hp_mult", totals_dict.get("hp_mult", 1.0))), 0.5, 2.5),
+		"enemy_hp_mult": clampf(float(raw.get("enemy_hp_mult", enemy_hp_default)), 1.0, 2.5),
+		"shields_bonus": clampf(
+			float(raw.get("shields_bonus", totals_dict.get("shields_bonus", 0.0))), 0.0, 100.0
+		),
+	}
+	var ascension_val = raw.get("ascension", null)
+	if ascension_val == null and game.has_meta("conquest_state"):
+		var cs = game.get_meta("conquest_state")
+		if cs != null and "ascension" in cs:
+			ascension_val = cs.ascension
+	if ascension_val != null:
+		out["ascension"] = clampi(int(ascension_val), 1, 10)
+	var node_id_val: String = str(raw.get("node_id", game.get_meta("conquest_node_id", "")))
+	if not node_id_val.is_empty():
+		out["node_id"] = node_id_val
+	var decrees_src = raw.get("active_decrees", null)
+	if decrees_src == null and runtime != null:
+		decrees_src = runtime.get("decrees")
+	if decrees_src == null and game.has_meta("conquest_state"):
+		var cs = game.get_meta("conquest_state")
+		if cs != null and "active_decrees" in cs:
+			decrees_src = cs.active_decrees
+	if decrees_src is Array:
+		var copied_decrees: Array = []
+		for d in decrees_src:
+			copied_decrees.append(str(d))
+		out["active_decrees"] = copied_decrees
+	var mutators_src = raw.get("active_mutators", null)
+	if mutators_src == null and runtime != null:
+		mutators_src = runtime.get("mutators")
+	if mutators_src == null and game.has_meta("conquest_state"):
+		var cs = game.get_meta("conquest_state")
+		if cs != null and "active_mutators" in cs:
+			mutators_src = cs.active_mutators
+	if mutators_src is Array:
+		var copied_mutators: Array = []
+		for m in mutators_src:
+			copied_mutators.append(str(m))
+		out["active_mutators"] = copied_mutators
+	var mod_keys := [
+		"hp_mult",
+		"damage_mult",
+		"speed_mult",
+		"cooldown_mult",
+		"economy_mult",
+		"vision_mult",
+		"train_speed_mult",
+		"salvage_mult",
+		"refine_mult",
+		"power_mult",
+		"bounty_mult",
+		"relay_speed_mult",
+		"range_bonus",
+		"shields_bonus",
+		"starting_a",
+		"starting_b",
+	]
+	var saved_mods := {}
+	var mod_source: Dictionary = (
+		raw.get("modifiers")
+		if raw.get("modifiers") is Dictionary
+		else totals_dict
+	)
+	for mk in mod_keys:
+		if mod_source.has(mk):
+			saved_mods[mk] = float(mod_source[mk])
+	if not saved_mods.is_empty():
+		out["modifiers"] = saved_mods
+	return out
 
 
 func _fail(message):

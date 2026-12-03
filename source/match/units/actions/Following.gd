@@ -31,6 +31,18 @@ func _ready():
 	_refresh()
 
 
+func _physics_process(_delta):
+	if (
+		is_instance_valid(_target_unit)
+		and not _target_unit.is_queued_for_deletion()
+		and (
+			_last_known_target_unit_position == null
+			or not _target_unit.global_position.is_equal_approx(_last_known_target_unit_position)
+		)
+	):
+		_refresh()
+
+
 func _to_string():
 	return "{0}({1})".format([super(), str(_sub_action) if _sub_action != null else ""])
 
@@ -57,17 +69,26 @@ func _refresh():
 		or not _target_unit.global_position.is_equal_approx(_last_known_target_unit_position)
 		or (_sub_action == null and not Utils.Match.Unit.Movement.units_adhere(_unit, _target_unit))
 	):
-		if _sub_action != null:
-			_sub_action.tree_exited.disconnect(_on_sub_action_finished)
-			_sub_action.queue_free()
-			remove_child(_sub_action)
-		_sub_action = MovingToUnit.new(_target_unit)
-		_sub_action.tree_exited.connect(_on_sub_action_finished)
-		add_child(_sub_action)
+		if is_instance_valid(_sub_action) and not _sub_action.is_queued_for_deletion():
+			_sub_action.retarget_unit()
+		else:
+			if is_instance_valid(_sub_action):
+				for conn in _sub_action.tree_exited.get_connections():
+					if (
+						conn.callable.get_object() == self
+						and conn.callable.get_method() == &"_on_sub_action_finished"
+					):
+						_sub_action.tree_exited.disconnect(conn.callable)
+			var next = MovingToUnit.new(_target_unit)
+			_sub_action = next
+			next.tree_exited.connect(_on_sub_action_finished.bind(next))
+			add_child(next)
 		_last_known_target_unit_position = _target_unit.global_position
 		_unit.action_updated.emit()
 
 
-func _on_sub_action_finished():
+func _on_sub_action_finished(expected_node = null):
+	if expected_node != null and _sub_action != expected_node:
+		return
 	_sub_action = null
 	_unit.action_updated.emit()

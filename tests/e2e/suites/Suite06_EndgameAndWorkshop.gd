@@ -304,6 +304,47 @@ func _test_f26_t2_04(h: E2EHarness) -> Dictionary:
 	var mut_cls := h.require_script(CONQUEST_MUT_SCRIPT)
 	if st_cls == null or mut_cls == null:
 		return h.result()
+	# Non-compounding additive decree math across ConquestState and launched match runtime.
+	var lin_state: Variant = st_cls.new()
+	lin_state.start_run({"seed": 887, "battalion": 0, "ascension": 1})
+	lin_state.nodes[0]["mutator"] = "ash_squall"
+	h.check(lin_state.pick_decree("tungsten_sabots"), "Failed to pick tungsten_sabots")
+	h.check(lin_state.pick_decree("precision_ballistics"), "Failed to pick precision_ballistics")
+	h.check(lin_state.pick_decree("field_rations"), "Failed to pick field_rations")
+	h.check(
+		absf(float(lin_state.modifiers.get("damage_mult", 0.0)) - 1.15) < 0.0001,
+		"Expected non-compounding damage_mult == 1.15 on ConquestState"
+	)
+	h.check(
+		absf(float(lin_state.modifiers.get("hp_mult", 0.0)) - 1.06) < 0.0001,
+		"Expected non-compounding hp_mult == 1.06 on ConquestState"
+	)
+	var lin_game: Node = await lin_state.launch_current_node(h.autoload("Globals").get_tree())
+	if h.check(lin_game != null, "Conquest linear decree match failed to launch"):
+		h.track_node(lin_game)
+		await h.advance_frames(5, true)
+		var cm: Variant = lin_game.get_meta("conquest_modifiers", {})
+		h.check(
+			cm is Dictionary and absf(float(cm.get("damage_mult", 0.0)) - 1.15) < 0.0001,
+			"Expected conquest_modifiers.damage_mult == 1.15"
+		)
+		h.check(
+			cm is Dictionary and absf(float(cm.get("hp_mult", 0.0)) - 1.06) < 0.0001,
+			"Expected conquest_modifiers.hp_mult == 1.06"
+		)
+		var crt: Node = lin_game.get_node_or_null("ConquestRuntime")
+		if h.check(crt != null, "Missing ConquestRuntime on launched Conquest match"):
+			h.check(
+				absf(float(crt.totals.get("damage_mult", 0.0)) - 1.15) < 0.0001,
+				"Expected ConquestRuntime.totals.damage_mult == 1.15"
+			)
+			h.check(
+				absf(float(crt.totals.get("hp_mult", 0.0)) - 1.06) < 0.0001,
+				"Expected ConquestRuntime.totals.hp_mult == 1.06"
+			)
+		lin_game.queue_free()
+		await h.advance_frames(4, false)
+
 	var state: Variant = st_cls.new()
 	state.start_run({"seed": 888, "battalion": 0, "ascension": 3})
 	for d in mut_cls.DECREES:
@@ -395,7 +436,8 @@ func _test_f27_t1_01(h: E2EHarness) -> Dictionary:
 
 func _test_f27_t1_02(h: E2EHarness) -> Dictionary:
 	var ls_cls := h.require_script(LAST_STAND_SCRIPT)
-	if ls_cls == null:
+	var rules_cls := h.require_script("res://source/match/combat/CombatRules.gd")
+	if ls_cls == null or rules_cls == null:
 		return h.result()
 	var game: Node = await ls_cls.launch_solo(h.autoload("Globals").get_tree(), RING_MAPS[0])
 	if game == null:
@@ -404,10 +446,38 @@ func _test_f27_t1_02(h: E2EHarness) -> Dictionary:
 	h.track_node(game)
 	await h.advance_frames(20, true)
 	h.check_eq(String(game.phase_name), "Day", "Initial phase must be Day")
+	var tower: Node = game.signal_tower
+	h.check(
+		is_instance_valid(tower) and "signature" in tower and tower.get("signature") == null,
+		"SignalTowerNode must define signature == null"
+	)
+	if is_instance_valid(tower):
+		var txz := Vector2(tower.global_position.x, tower.global_position.z)
+		h.check(
+			game._is_tower_spot_clear(txz, float(tower.radius), 0.65),
+			"SignalTower must sit on clear walkable ground"
+		)
 	game.advance_to_night_for_test()
 	await h.advance_frames(15, true)
 	h.check_eq(String(game.phase_name), "Night", "Phase did not switch to Night")
 	h.check(int(game.active_wave_vectors.size()) >= 2, "Expected >=2 directional wave warnings")
+	var enemy: Variant = game._enemy_player()
+	var raiders: Array = []
+	for u in enemy.live_units() if enemy != null else []:
+		if is_instance_valid(u) and u.has_meta("last_stand_raider"):
+			raiders.append(u)
+	h.check(not raiders.is_empty(), "Night wave spawned no raiders")
+	if not raiders.is_empty() and is_instance_valid(tower):
+		var raider: Node = raiders[0]
+		h.check(rules_cls.can_target(raider, tower), "CombatRules.can_target(raider, tower) must be true")
+		var hp_before := float(tower.hp)
+		var atk_r := float(raider.attack_range) if ("attack_range" in raider and raider.attack_range != null) else 5.0
+		var attack_pt: Vector3 = tower.global_position + Vector3(maxf(2.0, atk_r * 0.6), 0.0, 0.0)
+		if game.map != null and game.map.has_method("height_at"):
+			attack_pt.y = game.map.height_at(Vector2(attack_pt.x, attack_pt.z))
+		raider.global_position = attack_pt
+		await h.advance_frames(90, true)
+		h.check(float(tower.hp) < hp_before, "Night wave raiders did not damage SignalTower in live ticks")
 	return h.result()
 
 

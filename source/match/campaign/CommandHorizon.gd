@@ -17,7 +17,6 @@ var defence_started = false
 var defence_time = 0.0
 var waves_sent = 0
 var waves_warned = 0
-var progress_path = Progress.PATH
 var progress_error = ""
 var opposition
 var siege_commander
@@ -25,6 +24,8 @@ var _enemy
 
 
 func _ready():
+	if progress_path.is_empty():
+		progress_path = Progress.PATH
 	if settings.campaign_challenge not in CHALLENGES:
 		settings.campaign_challenge = ""
 	super()

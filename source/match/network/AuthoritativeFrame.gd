@@ -36,12 +36,15 @@ func capture(game, strict = true) -> Dictionary:
 		_snapshotter = StableSnapshot.new()
 		_snapshotter.provider = weakref(self)
 	entities.clear()
-	var was_finished = game.finished
+	var has_finished = "finished" in game
+	var was_finished = game.finished if has_finished else false
 	var previous_boundary = game.get_meta("network_fixed_boundary", false)
 	game.set_meta("network_fixed_boundary", true)
-	game.finished = false
+	if has_finished:
+		game.finished = false
 	var snapshot = _snapshotter.capture(game, true)
-	game.finished = was_finished
+	if has_finished:
+		game.finished = was_finished
 	game.set_meta("network_fixed_boundary", previous_boundary)
 	if snapshot == null:
 		error = _snapshotter.error

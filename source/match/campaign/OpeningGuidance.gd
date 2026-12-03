@@ -7,6 +7,13 @@ const Bindings = preload("res://source/input/KeyBindings.gd")
 
 
 static func first_orders(game):
+	if not ("phase" in game) or not ("relay" in game):
+		return {
+			"title": "FIRST ORDERS",
+			"text": "Construct your Industrial Smelter near raw resources, capture the central relay, and hold off enemy raids.",
+			"role": "CommandCenter",
+			"complete": false,
+		}
 	var player = game._get_human_player()
 	var units = player.get_children().filter(
 		func(unit):
@@ -154,6 +161,10 @@ static func practical_tip(game) -> String:
 					+ "Repair support restores vehicles between fights."
 				)
 			)
+		)
+	if not ("phase" in game) or not ("relay" in game):
+		return TranslationServer.translate(
+			"Build an Industrial Smelter near raw resources and capture the central relay."
 		)
 	if game.phase == 0:
 		return TranslationServer.translate(

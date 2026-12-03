@@ -43,24 +43,34 @@ func restore(tree, snapshot):
 		return {"ok": false, "error": error}
 	var settings = load("res://source/data-model/MatchSettings.gd").new()
 	for key in _data.settings:
-		if key != "players":
+		if key not in ["players", "conquest_modifiers"]:
 			settings.set(key, _data.settings[key])
-	if settings.mission_id == "command_horizon":
-		settings.campaign_challenge = _data.mission.challenge
+	var has_campaign_scenario = (
+		_data.has("campaign_scenario") and not _data.campaign_scenario.is_empty()
+	)
+	if settings.mission_id == "command_horizon" and not has_campaign_scenario:
+		settings.campaign_challenge = _data.get("mission", {}).get("challenge", "")
 	for side in _data.settings.players:
 		var player_settings = load("res://source/data-model/PlayerSettings.gd").new()
 		_copy(player_settings, side, side.keys())
 		settings.players.append(player_settings)
-	var scene_path = (
-		"res://source/match/Skirmish.tscn"
-		if settings.mission_id == ""
-		else (Campaigns.operations()[settings.mission_id].scene)
-	)
+	var scene_path = "res://source/match/Skirmish.tscn"
+	if settings.mission_id != "":
+		var legacy = Schema.LEGACY_OPERATIONS.get(settings.mission_id, {})
+		if not has_campaign_scenario and not legacy.is_empty() and settings.map_path == legacy.map:
+			scene_path = legacy.scene
+		else:
+			scene_path = Campaigns.operations()[settings.mission_id].scene
 	var game = load(scene_path).instantiate()
 	game.restoring = true
 	game.settings = settings
-	if settings.mission_id == "command_horizon":
-		game.alternate_route = _data.mission.alternate_route
+	if _data.settings.has("conquest_modifiers"):
+		var cm_copy: Dictionary = _data.settings.conquest_modifiers.duplicate(true)
+		game.set_meta("conquest_modifiers", cm_copy)
+		if cm_copy.has("node_id") and not str(cm_copy.node_id).is_empty():
+			game.set_meta("conquest_node_id", str(cm_copy.node_id))
+	if settings.mission_id == "command_horizon" and "alternate_route" in game:
+		game.alternate_route = _data.get("mission", {}).get("alternate_route", false)
 	var restored_map = load(settings.map_path).instantiate()
 	if not settings.scenario.is_empty():
 		restored_map.scenario = settings.scenario.duplicate(true)
@@ -79,6 +89,13 @@ func restore(tree, snapshot):
 	tree.current_scene = game
 	game.simulation_time = _data.simulation_time
 	game.units_produced = _data.units_produced
+	if _data.has("relay_scores") and "relay_scores" in game:
+		var restored_scores: Dictionary = {}
+		for tk in _data.relay_scores:
+			restored_scores[int(tk)] = int(_data.relay_scores[tk])
+		game.relay_scores = restored_scores
+	if _data.has("_relay_drain_accum") and "_relay_drain_accum" in game:
+		game._relay_drain_accum = float(_data._relay_drain_accum)
 	var players = game.get_node("Players").get_children().filter(func(p): return "faction" in p)
 	for index in _data.players.size():
 		var side = _data.players[index]
@@ -125,6 +142,7 @@ func restore(tree, snapshot):
 		deposit.set(saved.kind, saved.amount)
 		game.map.get_node("Resources").add_child(deposit)
 		entities[saved.id] = deposit
+	load("res://source/match/economy/LegacyHomeFields.gd").restore_home_fields(game)
 	for obstacle in tree.get_nodes_in_group("destructible_obstacles"):
 		obstacle.free()
 	for saved in _data.get("obstacles", []):
@@ -142,6 +160,9 @@ func restore(tree, snapshot):
 		)
 		game.map.add_child(obstacle)
 		entities[saved.id] = obstacle
+	var conquest_ctx: Dictionary = {}
+	if game.has_meta("conquest_modifiers"):
+		conquest_ctx = _prepare_conquest_restore(game, game.get_meta("conquest_modifiers"))
 	for saved in _data.units:
 		var owner = entities[saved.player]
 		var unit = load(_factions.scene_path(owner.faction, saved.role)).instantiate()
@@ -153,6 +174,22 @@ func restore(tree, snapshot):
 			saved.construction != null and saved.construction < 1
 		)
 		entities[saved.id] = unit
+		if not conquest_ctx.is_empty():
+			if saved.player == conquest_ctx.human_id:
+				conquest_ctx.mutators_cls._apply_unit_totals(
+					unit, conquest_ctx.totals, conquest_ctx.decrees
+				)
+				if "type" in unit and unit.type in ["ForwardRefinery", "PhaseCondenser", "CrackRig"]:
+					unit.set_meta("conquest_auto_turret", true)
+			else:
+				conquest_ctx.mutators_cls._apply_enemy_scale(unit, conquest_ctx.enemy_scale)
+				if (
+					conquest_ctx.enemy_hp_mult > 1.0
+					and "hp_max" in unit
+					and unit.hp_max != null
+					and float(unit.hp_max) > 0.0
+				):
+					unit.hp_max = maxf(1.0, float(unit.hp_max) * conquest_ctx.enemy_hp_mult)
 		unit.hp = saved.hp
 		if saved.has("plasma_shield"):
 			unit.shields = saved.plasma_shield.charge
@@ -196,6 +233,8 @@ func restore(tree, snapshot):
 			roundi((game.simulation_time + saved.weapon_left) * 1000.0)
 		)
 		_production(unit, saved.production)
+	if not conquest_ctx.is_empty():
+		_attach_conquest_runtime(game, entities.get(conquest_ctx.human_id), conquest_ctx)
 	game.engineering.restore_state(_data.engineering, entities)
 	if game.commander_support != null:
 		game.commander_support.restore_state(_data.commander, entities)
@@ -382,6 +421,11 @@ func restore(tree, snapshot):
 	camera.set_size_safely(_data.camera.size)
 	camera.position = _data.camera.position
 	camera.rotation = _data.camera.rotation
+	if "_bookmarks" in camera and camera._bookmarks is Dictionary:
+		camera._bookmarks.clear()
+		if _data.camera.has("bookmarks"):
+			for bk in _data.camera.bookmarks:
+				camera._bookmarks[int(bk)] = _data.camera.bookmarks[bk]
 	game.battle_record.restore(_data.battle_record)
 	if not await load("res://source/match/effects/CombatPrewarm.gd").prepare(game):
 		# The caller may already own a replacement scene. Dispose only this
@@ -583,6 +627,70 @@ func _restore_campaign_scenario(game):
 			game.campaign_scenario.restore_state(_data.campaign_scenario, entities)
 		elif game.campaign_scenario is Dictionary:
 			game.campaign_scenario = _data.campaign_scenario.duplicate(true)
+
+
+func _prepare_conquest_restore(game, cm: Dictionary) -> Dictionary:
+	var mutators_cls = load("res://source/conquest/ConquestMutators.gd")
+	var decrees: Array = []
+	for d in cm.get("active_decrees", []):
+		decrees.append(str(d))
+	var mutators: Array = []
+	for m in cm.get("active_mutators", []):
+		mutators.append(str(m))
+	var ascension: int = clampi(int(cm.get("ascension", 1)), 1, 10)
+	var totals: Dictionary = {}
+	if cm.has("modifiers") and cm.modifiers is Dictionary:
+		totals = mutators_cls.compute_decree_totals([], cm.modifiers)
+		totals["range_bonus"] = clampf(float(cm.modifiers.get("range_bonus", 0.0)), 0.0, 6.0)
+		totals["shields_bonus"] = clampf(
+			float(cm.modifiers.get("shields_bonus", cm.get("shields_bonus", 0.0))), 0.0, 200.0
+		)
+		totals["starting_a"] = clampf(float(cm.modifiers.get("starting_a", 0.0)), 0.0, 2000.0)
+		totals["starting_b"] = clampf(float(cm.modifiers.get("starting_b", 0.0)), 0.0, 2000.0)
+	else:
+		var base_mods: Dictionary = {}
+		for m in mutators:
+			var def: Dictionary = mutators_cls.MUTATOR_DEFS.get(m, {})
+			var mmods: Dictionary = def.get("modifiers", {})
+			for k in mmods:
+				var ks: String = str(k)
+				var cur: float = mutators_cls._safe_float(base_mods.get(ks, 1.0), 1.0)
+				base_mods[ks] = mutators_cls.clamp_modifier(
+					ks, cur * mutators_cls._safe_float(mmods[k], 1.0)
+				)
+		totals = mutators_cls.compute_decree_totals(decrees, base_mods)
+	totals["hp_mult"] = clampf(float(cm.get("hp_mult", totals.get("hp_mult", 1.0))), 0.5, 2.5)
+	totals["shields_bonus"] = clampf(
+		float(cm.get("shields_bonus", totals.get("shields_bonus", 0.0))), 0.0, 200.0
+	)
+	var enemy_hp_mult: float = clampf(float(cm.get("enemy_hp_mult", 1.0)), 1.0, 2.5)
+	var enemy_scale: float = (
+		enemy_hp_mult
+		if enemy_hp_mult > 1.0
+		else clampf(1.0 + float(maxi(0, ascension - 1)) * 0.05, 1.0, 1.5)
+	)
+	return {
+		"mutators_cls": mutators_cls,
+		"totals": totals,
+		"decrees": decrees,
+		"mutators": mutators,
+		"enemy_scale": enemy_scale,
+		"enemy_hp_mult": enemy_hp_mult,
+		"human_id": "player-%d" % int(game.settings.visible_player),
+	}
+
+
+func _attach_conquest_runtime(game, human, ctx: Dictionary) -> void:
+	if game.get_node_or_null("ConquestRuntime") != null:
+		return
+	var rt = ctx.mutators_cls.ConquestMatchRuntime.new()
+	rt.game = game
+	rt.human = human
+	rt.totals = ctx.totals.duplicate(true)
+	rt.decrees = ctx.decrees.duplicate()
+	rt.mutators = ctx.mutators.duplicate()
+	rt.enemy_scale = ctx.enemy_scale
+	game.add_child(rt)
 
 
 func _fail(message):

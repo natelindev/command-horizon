@@ -12,12 +12,13 @@ var defence_time = 0.0
 var waves_sent = 0
 var waves_warned = 0
 var reuse_badge = false
-var progress_path = Progress.PATH
 var progress_error = ""
 var _enemy
 
 
 func _ready():
+	if progress_path.is_empty():
+		progress_path = Progress.PATH
 	super()
 	relay = map.get_node("Relay")
 	var opponents = get_tree().get_nodes_in_group("players").filter(

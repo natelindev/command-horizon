@@ -136,20 +136,25 @@ func refresh():
 			(
 				tr("Next contract · %d s") % ceili(_contracts.cooldown_left)
 				if _contracts.cooldown_left > 0.0
-				else tr("90 s sortie")
+				else (tr("Ready") if role == "SkyhookDropship" else tr("90 s sortie"))
 			)
 		)
 		button.disabled = reason != ""
-		button.tooltip_text = (
-			title
-			+ "\n"
-			+ tr(
+		var detail: String = (
+			tr(Factions._description(player.faction, role))
+			if role == "SkyhookDropship"
+			else tr(
 				(
 					"Hire a loaded mercenary aircraft for one controllable sortie. "
 					+ "It departs when its ammunition or 90-second fuel supply runs out. "
 					+ "No rearming; 20-second contract cooldown."
 				)
 			)
+		)
+		button.tooltip_text = (
+			title
+			+ "\n"
+			+ detail
 			+ "\n"
 			+ tr("%d M / %d E") % [cost.resource_a, cost.resource_b]
 		)

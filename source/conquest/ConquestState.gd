@@ -68,6 +68,8 @@ const BATTALIONS: Array[Dictionary] = [
 
 const FACTIONS: Array[String] = ["bastion", "helix", "frontier"]
 
+static var _active_run = null
+
 var seed_value: int = 1
 var battalion_index: int = 0
 var ascension: int = 1
@@ -79,9 +81,79 @@ var starting_forces: Array = []
 var active_mutators: Array[String] = []
 var modifiers: Dictionary = {}
 var active_decrees: Array[String] = []
+var pending_decree_draft: bool = false
+var last_launched_node_id: String = ""
+var _reported_nodes: Dictionary = {}
 var run_ended: bool = false
 var victory: bool = false
 var save_path: String = META_PATH
+
+
+static func get_active_run(tree: SceneTree = null):
+	if _active_run != null:
+		return _active_run
+	if tree != null and tree.root != null:
+		var globals = tree.root.get_node_or_null("Globals")
+		if globals != null and "cache" in globals and globals.cache is Dictionary:
+			return globals.cache.get("conquest_active_run", null)
+	return null
+
+
+static func set_active_run(state, tree: SceneTree = null) -> void:
+	_active_run = state
+	if tree != null and tree.root != null:
+		var globals = tree.root.get_node_or_null("Globals")
+		if globals != null and "cache" in globals and globals.cache is Dictionary:
+			if state != null:
+				globals.cache["conquest_active_run"] = state
+			else:
+				globals.cache.erase("conquest_active_run")
+
+
+static func clear_active_run(tree: SceneTree = null) -> void:
+	set_active_run(null, tree)
+
+
+static func _default_modifiers() -> Dictionary:
+	return {
+		"hp_mult": 1.0,
+		"damage_mult": 1.0,
+		"speed_mult": 1.0,
+		"cooldown_mult": 1.0,
+		"economy_mult": 1.0,
+		"vision_mult": 1.0,
+		"train_speed_mult": 1.0,
+		"salvage_mult": 1.0,
+		"refine_mult": 1.0,
+		"power_mult": 1.0,
+		"bounty_mult": 1.0,
+		"relay_speed_mult": 1.0,
+		"range_bonus": 0.0,
+		"shields_bonus": 0.0,
+		"starting_a": 0.0,
+		"starting_b": 0.0,
+	}
+
+
+func _recompute_modifiers(extra_mutators: Array = []) -> Dictionary:
+	var all_muts: Array = active_mutators.duplicate()
+	for m in extra_mutators:
+		var ms: String = str(m)
+		if Mutators.is_valid_mutator(ms) and ms not in all_muts:
+			all_muts.append(ms)
+	var base_muts: Dictionary = _default_modifiers()
+	for m in all_muts:
+		var def: Dictionary = Mutators.MUTATOR_DEFS.get(m, {})
+		var mods: Dictionary = def.get("modifiers", {})
+		for k in mods:
+			var ks: String = str(k)
+			var cur: float = Mutators._safe_float(base_muts.get(ks, 1.0), 1.0)
+			var mult: float = Mutators._safe_float(mods[k], 1.0)
+			base_muts[ks] = Mutators.clamp_modifier(ks, cur * mult)
+	var computed: Dictionary = Mutators.compute_decree_totals(active_decrees, base_muts)
+	if extra_mutators.is_empty():
+		modifiers = computed
+	return computed
 
 
 func start_run(config: Dictionary = {}) -> void:
@@ -93,17 +165,13 @@ func start_run(config: Dictionary = {}) -> void:
 		read_meta(save_path)
 	run_ended = false
 	victory = false
+	pending_decree_draft = false
+	last_launched_node_id = ""
+	_reported_nodes.clear()
 	cleared_nodes.clear()
 	active_decrees.clear()
 	active_mutators.clear()
-	modifiers = {
-		"hp_mult": 1.0,
-		"damage_mult": 1.0,
-		"speed_mult": 1.0,
-		"cooldown_mult": 1.0,
-		"economy_mult": 1.0,
-		"vision_mult": 1.0,
-	}
+	_recompute_modifiers()
 	starting_forces = BATTALIONS[battalion_index].starting_forces.duplicate(true)
 	_generate_star_map(seed_value)
 	current_node_id = str(nodes[0].id) if not nodes.is_empty() else ""
@@ -196,7 +264,7 @@ func pick_decree(decree_id: String) -> bool:
 		return false
 	if decree_id not in active_decrees:
 		active_decrees.append(decree_id)
-	modifiers = Mutators.compute_decree_totals(active_decrees, modifiers)
+	_recompute_modifiers()
 	return true
 
 
@@ -233,6 +301,7 @@ func report_node_result(node_id: String, outcome: String) -> void:
 	if outcome != "Victory":
 		run_ended = true
 		victory = false
+		pending_decree_draft = false
 		for n in nodes:
 			n["reachable"] = false
 		return
@@ -242,10 +311,28 @@ func report_node_result(node_id: String, outcome: String) -> void:
 	node["cleared"] = true
 	if node_id not in cleared_nodes:
 		cleared_nodes.append(node_id)
+	var first_reachable: String = ""
 	for n in nodes:
-		n["reachable"] = is_node_reachable(str(n.id))
+		var nid: String = str(n.id)
+		var reach: bool = is_node_reachable(nid)
+		n["reachable"] = reach
+		if reach and first_reachable.is_empty():
+			first_reachable = nid
+	if not first_reachable.is_empty():
+		current_node_id = first_reachable
 	if not nodes.is_empty() and node_id == str(nodes[-1].id):
 		complete_act3_boss(save_path)
+		pending_decree_draft = false
+	elif not run_ended:
+		pending_decree_draft = true
+
+
+func record_match_outcome(outcome: String) -> void:
+	var target_id: String = last_launched_node_id if not last_launched_node_id.is_empty() else current_node_id
+	if target_id.is_empty() or _reported_nodes.has(target_id):
+		return
+	_reported_nodes[target_id] = outcome
+	report_node_result(target_id, "Victory" if outcome == "Victory" else "Defeat")
 
 
 func complete_act3_boss(path: String = "") -> bool:
@@ -288,6 +375,9 @@ func launch_current_node(tree: SceneTree) -> Node:
 	var node := _find_node(current_node_id)
 	if node.is_empty() and not nodes.is_empty():
 		node = nodes[0]
+	last_launched_node_id = str(node.get("id", ""))
+	_reported_nodes.erase(last_launched_node_id)
+	set_active_run(self, tree)
 	var map_path: String = str(node.get("map_path", MAP_POOL[0]))
 	var battalion: Dictionary = BATTALIONS[battalion_index]
 	var settings = load("res://source/data-model/MatchSettings.gd").new()
@@ -296,6 +386,8 @@ func launch_current_node(tree: SceneTree) -> Node:
 	settings.advanced_start = true
 	settings.battlefield_events = false
 	settings.map_path = map_path
+	if str(node.get("kind", "")) == "relay":
+		settings.victory_mode = "relay_domination"
 	var player_cls = load("res://source/data-model/PlayerSettings.gd")
 	var constants = tree.root.get_node_or_null("Constants")
 	var human_side = player_cls.new()
@@ -317,6 +409,7 @@ func launch_current_node(tree: SceneTree) -> Node:
 	game.settings = settings
 	game.map = load(map_path).instantiate()
 	game.set_meta("conquest_state", self)
+	game.set_meta("conquest_node_id", str(node.get("id", "")))
 	var saves = tree.root.get_node_or_null("SaveManager")
 	if saves != null and "autosaves_enabled" in saves:
 		saves.autosaves_enabled = false
@@ -330,5 +423,54 @@ func launch_current_node(tree: SceneTree) -> Node:
 			cam.h_offset = 0.0
 		if "v_offset" in cam:
 			cam.v_offset = 0.0
-	Mutators.apply_to_match(game, active_decrees, modifiers, ascension)
+	_spawn_battalion_forces(game)
+	var node_mut: String = str(node.get("mutator", ""))
+	var all_muts: Array = active_mutators.duplicate()
+	if Mutators.is_valid_mutator(node_mut) and node_mut not in all_muts:
+		all_muts.append(node_mut)
+	var launch_mut_mods: Dictionary = _default_modifiers()
+	for m in all_muts:
+		var def: Dictionary = Mutators.MUTATOR_DEFS.get(m, {})
+		var mods: Dictionary = def.get("modifiers", {})
+		for k in mods:
+			var ks: String = str(k)
+			var cur: float = Mutators._safe_float(launch_mut_mods.get(ks, 1.0), 1.0)
+			launch_mut_mods[ks] = Mutators.clamp_modifier(ks, cur * Mutators._safe_float(mods[k], 1.0))
+	var combined_modifiers: Dictionary = Mutators.compute_decree_totals(active_decrees, launch_mut_mods)
+	combined_modifiers["ascension"] = ascension
+	combined_modifiers["node_id"] = last_launched_node_id
+	combined_modifiers["active_mutators"] = all_muts.duplicate()
+	combined_modifiers["active_decrees"] = active_decrees.duplicate()
+	game.set_meta("conquest_modifiers", combined_modifiers)
+	Mutators.apply_to_match(game, active_decrees, launch_mut_mods, ascension, all_muts)
 	return game
+
+
+func _spawn_battalion_forces(game: Node) -> void:
+	if game == null or not game.has_method("_get_human_player") or starting_forces.is_empty():
+		return
+	var human = game._get_human_player()
+	if human == null:
+		return
+	var catalog = load("res://source/match/FactionCatalog.gd")
+	var anchor := Vector3(24.0, 0.0, 24.0)
+	if human.has_method("live_units"):
+		for u in human.live_units():
+			if "type" in u and u.type == "CommandCenter":
+				anchor = u.global_position
+				break
+	var map_node = game.get("map")
+	for i in starting_forces.size():
+		var role: String = str(starting_forces[i])
+		var scene_path: String = catalog.scene_path(human.faction, role)
+		if scene_path.is_empty() or not ResourceLoader.exists(scene_path):
+			continue
+		var unit = load(scene_path).instantiate()
+		var offset := Vector3(float((i % 3) - 1) * 3.0, 0.0, 7.0 + float(int(i / 3)) * 3.0)
+		var pt: Vector3 = anchor + offset
+		if map_node != null and "size" in map_node:
+			pt.x = clampf(pt.x, 8.0, float(map_node.size.x) - 8.0)
+			pt.z = clampf(pt.z, 8.0, float(map_node.size.y) - 8.0)
+			if map_node.has_method("height_at"):
+				pt.y = map_node.height_at(Vector2(pt.x, pt.z))
+		game._setup_and_spawn_unit(unit, Transform3D(Basis(), pt), human, false)

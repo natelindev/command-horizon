@@ -508,13 +508,14 @@ func _test_t3_04(h: E2EHarness) -> Dictionary:
 	var bar := _find(c.h, "Barracks")
 	await h.advance_frames(2, true)
 	sess._prime_definitions()
+	sess.registry.capture(c.g)
 	var rp := {"kind": "production_repeat", "player_id": 0, "role": "Infantry", "enabled": true}
 	rp["building_id"] = sess.id_for(bar)
 	var ab := {"kind": "ability", "player_id": 0, "ability_id": "guided_salvo", "target_id": -1}
 	ab["unit_ids"] = [sess.id_for(rkt)]
 	ab["point"] = s[0].quantize(rkt.global_position + Vector3(24, 0, 0))
 	h.check(s[1].intercept(bar, rp) and s[1].intercept(rkt, ab), "Intercept")
-	await h.advance_frames(3, true)
+	await h.advance_frames(6, true)
 	var sr := await _snap_rt(h, c.g, [bar, rkt])
 	if not sr.is_empty() and sr.loaded.get("ok", false):
 		var q: Variant = sr.rest.entities[sr.ids[0]].production_queue.auto_repeat_roles
@@ -725,8 +726,10 @@ func _test_t3_13(h: E2EHarness) -> Dictionary:
 	var c := await _sk(h, {"warmup_frames": 10}, 500)
 	if c.is_empty():
 		return h.result()
-	h.autoload("Globals").options.effects_volume = 0.75
-	h.autoload("Globals").options.apply()
+	var opts: Variant = h.autoload("Globals").options
+	opts.master_volume = maxf(0.75, float(opts.master_volume))
+	opts.effects_volume = 0.75
+	opts.apply()
 	var nar: Node = c.h.get_node_or_null("VoiceNarratorController")
 	var sig: Signal = h.autoload("MatchSignals").unit_production_started
 	if nar != null and sig.is_connected(Callable(nar, "_on_production_started")):

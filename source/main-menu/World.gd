@@ -73,6 +73,7 @@ func _ready():
 	var group = ButtonGroup.new()
 	for idx in TABS.size():
 		var btn = Button.new()
+		btn.name = "FactionTab_" + TABS[idx].id
 		btn.text = tr(TABS[idx].label)
 		btn.toggle_mode = true
 		btn.button_group = group
@@ -408,6 +409,19 @@ func _refresh_turntable_model(fac: String) -> void:
 func _process(delta: float) -> void:
 	if _turntable != null:
 		_turntable.rotation.y = fmod(_turntable.rotation.y + delta * 0.6, TAU)
+		var showcase := _turntable.get_node_or_null("ShowcaseTank")
+		if showcase != null:
+			if _damage_active and _current_faction() == "helix":
+				var t := Time.get_ticks_msec() * 0.006
+				showcase.position.y = sin(t) * 0.09
+				showcase.rotation.z = sin(t * 1.3) * 0.11
+			elif _damage_active and _current_faction() == "frontier":
+				var t := Time.get_ticks_msec() * 0.015
+				showcase.position.y = absf(sin(t)) * 0.03
+				showcase.rotation.x = sin(t * 2.1) * 0.04
+			else:
+				showcase.position = Vector3.ZERO
+				showcase.rotation = Vector3.ZERO
 
 
 func active_damage_profile() -> String:
@@ -419,8 +433,27 @@ func active_damage_profile() -> String:
 		"helix":
 			return "helix_cyan_plasma_repulsor_wobble"
 		"frontier":
-			return "frontier_radiator_steam_engine_backfire"
+			return "frontier_radiator_steam_rattling_plates_engine_backfire"
 	return ""
+
+
+func _fx_orb(parent: Node3D, node_name: String, pos: Vector3, rad: float, col: Color, emissive: bool) -> void:
+	var m := MeshInstance3D.new()
+	m.name = node_name
+	var s := SphereMesh.new()
+	s.radius = rad
+	s.height = rad * 2.0
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = col
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	if emissive:
+		mat.emission_enabled = true
+		mat.emission = col
+		mat.emission_energy_multiplier = 2.0
+	s.material = mat
+	m.mesh = s
+	m.position = pos
+	parent.add_child(m)
 
 
 func toggle_damage_state(damaged: bool) -> void:
@@ -441,15 +474,20 @@ func toggle_damage_state(damaged: bool) -> void:
 			smoke.name = "DieselSmoke"
 			smoke.add_to_group("diesel")
 			_damage_fx_root.add_child(smoke)
+			_fx_orb(smoke, "SmokePlume1", Vector3(-0.2, 1.15, 0.35), 0.28, Color(0.16, 0.16, 0.18, 0.72), false)
+			_fx_orb(smoke, "SmokePlume2", Vector3(-0.1, 1.55, 0.52), 0.36, Color(0.12, 0.12, 0.14, 0.55), false)
 			var fire := Node3D.new()
 			fire.name = "HullFire"
 			fire.add_to_group("hull_fire")
 			_damage_fx_root.add_child(fire)
+			_fx_orb(fire, "FireCore", Vector3(0.15, 0.75, 0.25), 0.22, Color(1.0, 0.42, 0.1, 0.9), true)
 		"helix":
 			var leak := Node3D.new()
 			leak.name = "CyanPlasmaLeak"
 			leak.add_to_group("plasma")
 			_damage_fx_root.add_child(leak)
+			_fx_orb(leak, "PlasmaArc1", Vector3(0.32, 0.65, -0.1), 0.18, Color(0.25, 0.9, 1.0, 0.85), true)
+			_fx_orb(leak, "PlasmaArc2", Vector3(-0.28, 0.85, 0.2), 0.14, Color(0.35, 0.95, 1.0, 0.8), true)
 			var wobble := Node3D.new()
 			wobble.name = "RepulsorWobble"
 			wobble.add_to_group("repulsor_wobble")
@@ -459,10 +497,16 @@ func toggle_damage_state(damaged: bool) -> void:
 			steam.name = "RadiatorSteam"
 			steam.add_to_group("steam")
 			_damage_fx_root.add_child(steam)
+			_fx_orb(steam, "SteamPuff1", Vector3(0.0, 1.05, -0.45), 0.24, Color(0.86, 0.88, 0.9, 0.65), false)
+			var plates := Node3D.new()
+			plates.name = "LooseRattlingPlates"
+			plates.add_to_group("rattling_plates")
+			_damage_fx_root.add_child(plates)
 			var backfire := Node3D.new()
 			backfire.name = "EngineBackfire"
 			backfire.add_to_group("backfire")
 			_damage_fx_root.add_child(backfire)
+			_fx_orb(backfire, "BackfireSpark", Vector3(0.2, 0.55, 0.62), 0.19, Color(1.0, 0.52, 0.14, 0.9), true)
 
 
 func enter_firing_range() -> Node:

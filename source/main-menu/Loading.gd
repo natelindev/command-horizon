@@ -392,7 +392,10 @@ func _human_faction() -> String:
 func _map_title_label() -> String:
 	if map_path == null or str(map_path).is_empty():
 		return tr("MERIDIAN THEATER")
-	return str(map_path).get_file().get_basename().replace("Map", "")
+	var base := str(map_path).get_file().get_basename().replace("Map", "")
+	var re := RegEx.create_from_string("([a-z])([A-Z])")
+	var spaced := re.sub(base, "$1 $2", true) if re != null else base
+	return tr(spaced)
 
 
 func _restore_pause():

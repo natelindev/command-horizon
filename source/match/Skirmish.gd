@@ -122,34 +122,84 @@ func _physics_process(delta):
 	_check_outcome(delta)
 
 
+func _relay_control_nodes() -> Array:
+	var nodes: Array = []
+	if map == null:
+		return nodes
+	if "relays" in map:
+		for r in map.relays:
+			if is_instance_valid(r) and r not in nodes:
+				nodes.append(r)
+	if "points_of_interest" in map:
+		for s in map.points_of_interest:
+			if is_instance_valid(s) and "kind" in s and s.kind in ["data_relay", "refinery"] and s not in nodes:
+				nodes.append(s)
+	return nodes
+
+
+func _team_key_for_player(player_node, players_list: Array) -> int:
+	if player_node == null:
+		return -1
+	if "team" in player_node and int(player_node.team) >= 0:
+		return int(player_node.team)
+	return players_list.find(player_node)
+
+
 func _tick_relay_domination(delta: float):
-	if map == null or not "relays" in map or map.relays.is_empty():
+	var nodes: Array = _relay_control_nodes()
+	if nodes.is_empty():
 		return
-	var team_counts := {0: 0, 1: 0}
-	var players_list := get_cached_group("players")
-	for relay in map.relays:
-		if not is_instance_valid(relay) or relay.captured_by == null:
+	var players_list: Array = get_cached_group("players")
+	var team_counts: Dictionary = {}
+	for p in players_list:
+		if _defeat_timers.get(p, 1.0) <= 0.0:
 			continue
-		var owner_p = relay.captured_by
-		var t_idx: int = owner_p.team if ("team" in owner_p and owner_p.team >= 0) else players_list.find(owner_p)
-		if t_idx >= 0:
-			team_counts[t_idx] = int(team_counts.get(t_idx, 0)) + 1
-	var c0: int = int(team_counts.get(0, 0))
-	var c1: int = int(team_counts.get(1, 0))
-	if c0 == c1:
+		var tk: int = _team_key_for_player(p, players_list)
+		if tk >= 0:
+			if not team_counts.has(tk):
+				team_counts[tk] = 0
+			if not relay_scores.has(tk):
+				relay_scores[tk] = 500
+	if team_counts.size() < 2:
 		return
+	for node in nodes:
+		if not is_instance_valid(node) or not "captured_by" in node or node.captured_by == null:
+			continue
+		var tk: int = _team_key_for_player(node.captured_by, players_list)
+		if tk >= 0 and team_counts.has(tk):
+			team_counts[tk] = int(team_counts[tk]) + 1
+	var max_count: int = -1
+	var leaders: Array = []
+	for tk in team_counts:
+		var c: int = int(team_counts[tk])
+		if c > max_count:
+			max_count = c
+			leaders = [tk]
+		elif c == max_count:
+			leaders.append(tk)
+	# Tie at the top (including 0 == 0) produces zero strategic point drain.
+	if leaders.size() != 1:
+		return
+	var leader_team: int = leaders[0]
 	_relay_drain_accum += delta
 	while _relay_drain_accum >= 1.0:
 		_relay_drain_accum -= 1.0
-		var loser := 1 if c0 > c1 else 0
-		relay_scores[loser] = maxi(0, int(relay_scores.get(loser, 500)) - 1)
-		if int(relay_scores[loser]) <= 0:
+		var any_alive_opponent: bool = false
+		for tk in team_counts:
+			if tk == leader_team:
+				continue
+			relay_scores[tk] = maxi(0, int(relay_scores.get(tk, 500)) - 1)
+			if int(relay_scores[tk]) > 0:
+				any_alive_opponent = true
+		if not any_alive_opponent:
 			finished = true
 			var human = _get_human_player()
-			var human_team := 0
-			if human != null:
-				human_team = human.team if human.team >= 0 else players_list.find(human)
-			result = "Victory" if loser != human_team else "Defeat"
+			var human_team: int = _team_key_for_player(human, players_list)
+			result = (
+				"Finished"
+				if human == null
+				else ("Victory" if leader_team == human_team else "Defeat")
+			)
 			if hud != null and hud.has_method("show_result"):
 				hud.show_result(result)
 			return
@@ -310,7 +360,23 @@ func objective_text():
 		return "\n".join(recovery)
 
 	var text = "Destroy enemy HQ · prevent rebuilding for 60s."
-	if settings.players.size() > 2:
+	if "victory_mode" in settings and settings.victory_mode == "relay_domination":
+		var players_list: Array = get_cached_group("players")
+		var h_team: int = _team_key_for_player(human, players_list)
+		var my_score: int = int(relay_scores.get(h_team, 500))
+		var enemy_score: int = 0
+		for tk in relay_scores:
+			if tk != h_team:
+				enemy_score = maxi(enemy_score, int(relay_scores[tk]))
+		var nodes: Array = _relay_control_nodes()
+		var owned_nodes: int = nodes.filter(
+			func(n): return "captured_by" in n and n.captured_by != null and human.is_allied_with(n.captured_by)
+		).size()
+		text = (
+			tr("Relay Domination · Yours %d vs Enemy %d · Sites %d/%d")
+			% [my_score, enemy_score, owned_nodes, nodes.size()]
+		)
+	elif settings.players.size() > 2:
 		text = (
 			tr("Eliminate every rival HQ. Prevent rebuilding for 60 seconds. Rivals left: %d.")
 			% (

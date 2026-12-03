@@ -67,10 +67,12 @@ func _add_row(player):
 func commander_name(player):
 	var faction = tr(Factions.NAMES.get(player.faction, player.faction))
 	var identity = "%d · %s" % [player.get_index() + 1, faction]
-	if player == _game._get_human_player():
-		identity += " · " + tr("You")
-	elif _game._get_human_player().is_allied_with(player):
-		identity += " · " + tr("Ally")
+	var human = _game._get_human_player() if is_instance_valid(_game) else null
+	if is_instance_valid(human):
+		if player == human:
+			identity += " · " + tr("You")
+		elif human.is_allied_with(player):
+			identity += " · " + tr("Ally")
 	if player.team >= 0:
 		identity += " · " + (tr("Team %d") % (player.team + 1))
 	return identity
@@ -79,6 +81,8 @@ func commander_name(player):
 func refresh():
 	accessibility_name = tr("Commander status")
 	for player in rows:
+		if not is_instance_valid(player):
+			continue
 		var row = rows[player]
 		var eliminated = _game._defeat_timers.get(player, 60.0) <= 0.0
 		row.identity.text = commander_name(player)

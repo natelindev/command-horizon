@@ -25,6 +25,8 @@ var _charge_origin = Vector3.ZERO
 
 
 static func can_fire_on_move(unit) -> bool:
+	if load("res://source/match/units/Hero.gd").has_advance_order(unit):
+		return true
 	return (
 		unit.type == "Tank"
 		and unit.player != null
@@ -220,7 +222,19 @@ func _hit_target():
 		"next_attack_availability_time",
 		int(_unit._match.simulation_time * 1000.0) + int(_unit.attack_interval * 1000.0)
 	)
-	_unit._match.projectile_system.fire(_unit, _target_unit)
+	if (
+		_unit.type == "AdvancedTank"
+		and _unit.player != null
+		and _unit.player.faction == "frontier"
+		and _unit.abilities != null
+		and _unit.abilities.is_active("mortar_mode")
+	):
+		if _unit.can_process():
+			var mortar = load("res://source/match/combat/WeaponCatalog.gd").SIEGE_SHELL.duplicate()
+			mortar["splash"] = 3.2
+			_unit._match.projectile_system.launch(_unit, _target_unit, mortar)
+	else:
+		_unit._match.projectile_system.fire(_unit, _target_unit)
 	_shots += 1
 	shot_fired.emit()
 	if _shot_limit > 0 and _shots >= _shot_limit:

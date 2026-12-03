@@ -118,6 +118,34 @@ func _ready():
 		_try_open_approach(not _target_unit.has_method("is_constructed"))
 
 
+func retarget_unit():
+	if (
+		not is_instance_valid(_target_unit)
+		or _target_unit.is_queued_for_deletion()
+		or not is_instance_valid(_unit)
+		or _unit.is_queued_for_deletion()
+	):
+		queue_free()
+		return
+	_target_position = (
+		_target_unit.global_position_yless
+		+ (
+			(_unit.global_position_yless - _target_unit.global_position_yless).normalized()
+			* _target_unit.radius
+		)
+	)
+	_arrival_elapsed = 0.0
+	_arrival_progress = null
+	_contact_elapsed = 0.0
+	_contact_progress = null
+	_orbit_windows = 0
+	var obstacle = _target_unit.get_node_or_null("MovementObstacle")
+	if obstacle != null and obstacle.affect_navigation_mesh and not _movement_trait.ghosted:
+		_try_open_approach(not _target_unit.has_method("is_constructed"))
+	else:
+		_movement_trait.move(travel_target(_unit, _target_position))
+
+
 func _on_movement_finished():
 	if Utils.Match.Unit.Movement.units_adhere(_unit, _target_unit):
 		queue_free()

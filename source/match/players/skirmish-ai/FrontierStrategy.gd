@@ -4,20 +4,56 @@ const Labor = preload("res://source/match/players/skirmish-ai/SkirmishLabor.gd")
 const Orders = preload("res://source/match/orders/ManualOrders.gd")
 
 
-static func profile(base: Dictionary) -> Dictionary:
+static func profile(base: Dictionary, personality: String = "balanced") -> Dictionary:
 	var result = base.duplicate(true)
-	result.first_wave *= 0.6
-	result.wave_interval *= 0.65
+	result.first_wave *= 0.91
+	result.wave_interval *= 0.88
 	result.task_groups += 1
 	result.extra_factories = maxi(1, result.extra_factories)
 	result.research = [
+		"jury_rigged_plating",
+		"turbo_injectors",
 		"exhaust_scrubbers",
 		"high_octane",
 		"scrap_cannibalization",
 		"battlefield_alchemy",
-		"guerrilla_insurgency",
-		"concealed_claymores"
+		"salvage_war_machine",
+		"concealed_claymores",
 	]
+	match personality:
+		"bulwark":
+			result.first_wave *= 1.35
+			result.wave_interval *= 1.2
+			result.defense_responders = int(result.get("defense_responders", 6)) + 2
+		"blitzkrieg":
+			result.first_wave = minf(result.first_wave, 50.0)
+			result.wave_interval *= 0.78
+			result.task_groups += 1
+			result.research = [
+				"jury_rigged_plating",
+				"turbo_injectors",
+				"high_octane",
+				"guerrilla_insurgency",
+				"exhaust_scrubbers",
+				"scrap_cannibalization",
+			]
+		"sky_marshal":
+			result.research = [
+				"jury_rigged_plating",
+				"turbo_injectors",
+				"exhaust_scrubbers",
+				"salvage_war_machine",
+				"battlefield_alchemy",
+			]
+		"spec_ops":
+			result.task_groups += 1
+			result.research = [
+				"jury_rigged_plating",
+				"concealed_claymores",
+				"guerrilla_insurgency",
+				"exhaust_scrubbers",
+				"turbo_injectors",
+			]
 	return result
 
 
@@ -56,10 +92,15 @@ static func command(game, player, units: Array, observed: Array) -> Array:
 
 
 static func _air_contract(player, observed: Array):
+	var pers: String = str(player.personality) if "personality" in player else "balanced"
+	var mat_floor: int = 135 if pers == "sky_marshal" else 160
+	var ref_floor: int = 45 if pers == "sky_marshal" else 65
 	if (
-		not player.has_completed_structure("CommandLab")
-		or player.resource_a < 120
-		or player.resource_b < 65
+		not player.has_completed_structure("VehicleFactory")
+		or not player.has_completed_structure("CommandLab")
+		or player.population() < 12
+		or player.resource_a < mat_floor
+		or player.resource_b < ref_floor
 	):
 		return
 	var contracts = load("res://source/match/economy/FrontierAirContracts.gd").get_for(player)
@@ -78,16 +119,15 @@ static func _air_contract(player, observed: Array):
 
 
 static func _ambush_corridors(game, player, units: Array, observed: Array, claimed: Array):
+	var pers: String = str(player.personality) if "personality" in player else "balanced"
 	if (
 		game.engineering == null
 		or not player.has_completed_structure("CommandLab")
-		or player.resource_a < 70
+		or player.resource_a < (55 if pers == "spec_ops" else 70)
 	):
 		return
-	if (
-		game.engineering.count_for(player, "mine")
-		>= (10 if "guerrilla_insurgency" in player.technology.completed else 5)
-	):
+	var cap: int = 10 if "guerrilla_insurgency" in player.technology.completed else (8 if pers == "spec_ops" else 5)
+	if game.engineering.count_for(player, "mine") >= cap:
 		return
 	var workers = units.filter(
 		func(unit):

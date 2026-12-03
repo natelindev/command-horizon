@@ -65,6 +65,21 @@ const LEVELS = {
 	"salvage_surge": -15.0,
 	"mortar_mode": -15.0,
 	"wasteland_mobilization": -14.0,
+	"advance_order": -14.0,
+	"concussion_grenade": -13.0,
+	"harmonic_pylon": -15.0,
+	"phase_rift_strike": -14.0,
+	"mag_breach_charge": -13.0,
+	"wasteland_smoke": -15.0,
+	"piercing_slug": -13.0,
+	"fortify_grid": -14.0,
+	"pulse_radar": -15.0,
+	"field_barricade": -16.0,
+	"field_bunker": -15.0,
+	"field_tank_trap": -16.0,
+	"scrap_mine": -16.0,
+	"dismantle_barrier": -16.0,
+	"sweep_mines": -16.0,
 }
 const ABILITY_SYNTH_SPECS = {
 	"combat_sprint": [260.0, 520.0, 0.28, 0.35, 101],
@@ -87,6 +102,21 @@ const ABILITY_SYNTH_SPECS = {
 	"salvage_surge": [220.0, 440.0, 0.34, 0.32, 117],
 	"mortar_mode": [120.0, 175.0, 0.34, 0.38, 118],
 	"wasteland_mobilization": [170.0, 390.0, 0.38, 0.44, 119],
+	"advance_order": [220.0, 460.0, 0.36, 0.30, 120],
+	"concussion_grenade": [240.0, 75.0, 0.42, 0.65, 121],
+	"harmonic_pylon": [360.0, 720.0, 0.36, 0.20, 122],
+	"phase_rift_strike": [300.0, 840.0, 0.34, 0.40, 123],
+	"mag_breach_charge": [210.0, 80.0, 0.44, 0.60, 124],
+	"wasteland_smoke": [190.0, 95.0, 0.40, 0.85, 125],
+	"piercing_slug": [740.0, 260.0, 0.28, 0.42, 126],
+	"fortify_grid": [135.0, 240.0, 0.36, 0.32, 127],
+	"pulse_radar": [520.0, 980.0, 0.38, 0.22, 128],
+	"field_barricade": [150.0, 120.0, 0.26, 0.48, 129],
+	"field_bunker": [130.0, 100.0, 0.32, 0.52, 130],
+	"field_tank_trap": [180.0, 140.0, 0.24, 0.45, 131],
+	"scrap_mine": [210.0, 115.0, 0.24, 0.58, 132],
+	"dismantle_barrier": [240.0, 130.0, 0.28, 0.55, 133],
+	"sweep_mines": [480.0, 620.0, 0.26, 0.30, 134],
 }
 static var _ability_stream_cache: Dictionary = {}
 var played_count = 0
@@ -284,6 +314,8 @@ static func heavy_impact(source, weapon = {}):
 			weapon.get("kind", "") in ["shell", "rail", "rocket", "missile", "bomb", "warhead"]
 			or weapon.get("fuse", 0.0) > 0.0
 		)
+	if not is_instance_valid(source) or not ("type" in source):
+		return false
 	return (
 		source.type
 		in [

@@ -224,8 +224,10 @@ func _index_other_observer(unit, delta: float):
 func _store_observer(
 	unit, player, position: Vector3, reach: float, body: bool, radius: float, step: float
 ):
+	if not is_instance_valid(player):
+		return
 	if not _vision_keys.has(player):
-		_vision_keys[player] = player.team if "team" in player and player.team >= 0 else player
+		_vision_keys[player] = player.team if "team" in player and player.team != null and player.team >= 0 else player
 	var vision_key = _vision_keys[player]
 	if not _observers.has(vision_key):
 		_observers[vision_key] = {}
@@ -363,11 +365,13 @@ func _eye(point: Vector2) -> Vector3:
 
 
 func is_observed(player, target):
-	if not is_instance_valid(target) or target.is_queued_for_deletion():
+	if not is_instance_valid(player) or not is_instance_valid(target) or target.is_queued_for_deletion():
 		return false
 	if target.is_in_group("field_mines") and get_parent().engineering != null:
 		return get_parent().engineering.observed_by(player, target)
 	if "player" in target and Players.allied(target.player, player):
+		return true
+	if _revealed_by_radar_or_flare(player, target):
 		return true
 	if "optical_cloak" in target and target.optical_cloak != null:
 		if not target.optical_cloak.detected_by_player(player, self):
@@ -398,14 +402,14 @@ func is_observed(player, target):
 	# instead of scanning an entire extra ring of twelve-metre cells.
 	var low = _cell(point - Vector3.ONE * (reach + _max_body_step))
 	var high = _cell(point + Vector3.ONE * (reach + _max_body_step))
-	var vision_key = player.team if "team" in player and player.team >= 0 else player
+	var vision_key = player.team if "team" in player and player.team != null and player.team >= 0 else player
 	var cells: Dictionary = _observers.get(vision_key, EMPTY_CELLS)
 	for x in range(low.x, high.x + 1):
 		for y in range(low.y, high.y + 1):
 			for ally in cells.get(Vector2i(x, y), EMPTY_UNITS):
 				# Reject distant cells' members before the full visibility query.
 				# Live range, ownership and occlusion are still authoritative below.
-				if not is_instance_valid(ally) or not Players.allied(ally.player, player):
+				if not is_instance_valid(ally) or not is_instance_valid(ally.player) or not Players.allied(ally.player, player):
 					continue
 				if (
 					(ally.global_position * Vector3(1, 0, 1)).distance_squared_to(point)
@@ -417,6 +421,47 @@ func is_observed(player, target):
 						hints.clear()
 					hints[target_id] = weakref(ally)
 					return true
+	return false
+
+
+func _revealed_by_radar_or_flare(player, target) -> bool:
+	if not is_instance_valid(player) or not is_inside_tree() or not target is Node3D:
+		return false
+	var pos: Vector3 = (target as Node3D).global_position * Vector3(1, 0, 1)
+	for manager in get_tree().get_nodes_in_group("active_pulse_radars"):
+		if (
+			not is_instance_valid(manager)
+			or not is_instance_valid(manager.unit)
+			or not is_instance_valid(manager.unit.player)
+			or not manager.is_active("pulse_radar")
+			or not Players.allied(manager.unit.player, player)
+		):
+			continue
+		var radar = manager.get_ability("pulse_radar")
+		if (
+			radar != null
+			and radar.active_left > 0.0
+			and pos.distance_squared_to(radar.effect_position * Vector3(1, 0, 1))
+			<= radar.radius * radar.radius
+		):
+			return true
+	for manager in get_tree().get_nodes_in_group("active_target_flares"):
+		if (
+			not is_instance_valid(manager)
+			or not is_instance_valid(manager.unit)
+			or not is_instance_valid(manager.unit.player)
+			or not manager.is_active("target_flare")
+			or not Players.allied(manager.unit.player, player)
+		):
+			continue
+		var flare = manager.get_ability("target_flare")
+		if (
+			flare != null
+			and flare.active_left > 0.0
+			and pos.distance_squared_to(flare.effect_position * Vector3(1, 0, 1))
+			<= flare.radius * flare.radius
+		):
+			return true
 	return false
 
 

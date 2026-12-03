@@ -15,6 +15,38 @@ const Campaigns = preload("res://source/match/campaign/CampaignCatalog.gd")
 const Snapshot = preload("res://source/match/saves/MatchSnapshot.gd")
 const Rules = preload("res://source/match/MatchConstants.gd")
 const Registry = preload("res://source/match/maps/terrain/BattlefieldRegistry.gd")
+const LEGACY_OPERATIONS = {
+	"first_orders":
+	{
+		"scene": "res://source/match/campaign/FirstOrders.tscn",
+		"map": "res://source/match/maps/FirstOrdersMap.tscn",
+		"size": Vector2(80, 64)
+	},
+	"supply_line":
+	{
+		"scene": "res://source/match/campaign/SupplyLine.tscn",
+		"map": "res://source/match/maps/SupplyLineMap.tscn",
+		"size": Vector2(192, 128)
+	},
+	"split_signal":
+	{
+		"scene": "res://source/match/campaign/SplitSignal.tscn",
+		"map": "res://source/match/maps/SplitSignalMap.tscn",
+		"size": Vector2(108, 88)
+	},
+	"broken_foundry":
+	{
+		"scene": "res://source/match/campaign/BrokenFoundry.tscn",
+		"map": "res://source/match/maps/BrokenFoundryMap.tscn",
+		"size": Vector2(160, 116)
+	},
+	"command_horizon":
+	{
+		"scene": "res://source/match/campaign/CommandHorizon.tscn",
+		"map": "res://source/match/maps/CommandHorizonMap.tscn",
+		"size": Vector2(184, 132)
+	}
+}
 const LINKS = {
 	"EngineeringAction": [["_target"], [], []],
 	"CollectTacticalCargo": [["_target_unit"], ["_shot"], []],
@@ -101,7 +133,13 @@ func validate(data):
 	sides.clear()
 	fog_image = null
 	_nodes_left = 20000
-	if data is Dictionary and data.get("snapshot_version") != Snapshot.VERSION:
+	if (
+		data is Dictionary
+		and (
+			typeof(data.get("snapshot_version")) != TYPE_INT
+			or int(data.get("snapshot_version")) != Snapshot.VERSION
+		)
+	):
 		return _fail("This save was made by a different game version.")
 	if not _shape(
 		data,
@@ -113,13 +151,33 @@ func validate(data):
 			+ "rounds:dict battlefield_wear:list grenades:dict engineering:dict commander:dict "
 			+ "events:dict refining:dict hero_beacons:list campaign_scenario:dict"
 			+ (" obstacles:list" if data is Dictionary and data.has("obstacles") else "")
+			+ (" relay_scores:dict" if data is Dictionary and data.has("relay_scores") else "")
+			+ (
+				" _relay_drain_accum:num"
+				if data is Dictionary and data.has("_relay_drain_accum")
+				else ""
+			)
 		)
 	):
 		return false
 	if not load("res://source/match/BattleRecord.gd").valid(data.battle_record):
 		return _fail("Invalid battle record.")
+	_has_campaign_scenario = not data.campaign_scenario.is_empty()
 	if data.map_revision != _map_revision(data.settings.map_path) or not _settings(data.settings):
 		return _fail("Unsupported snapshot, map or settings version.")
+	if data.has("relay_scores") or data.has("_relay_drain_accum"):
+		if data.settings.get("victory_mode", "annihilation") != "relay_domination":
+			return _fail("Relay domination scores require relay_domination victory mode.")
+		if data.has("_relay_drain_accum") and float(data._relay_drain_accum) > 10.0:
+			return _fail("Invalid relay domination drain accumulator.")
+		if data.has("relay_scores"):
+			for tk in data.relay_scores:
+				var val = data.relay_scores[tk]
+				if (
+					not (tk is String and tk.is_valid_int() and int(tk) >= 0 and int(tk) <= 3)
+					or not (val is int and val >= 0 and val <= 10000)
+				):
+					return _fail("Invalid relay domination scores.")
 	if not _ambient(data.ambient, data.settings.map_path):
 		return false
 	if (
@@ -129,11 +187,24 @@ func validate(data):
 	):
 		return _fail("Save exceeds match population limits.")
 	if (
-		not _shape(data.camera, "position:vec rotation:vec size:num")
+		not _shape(
+			data.camera,
+			"position:vec rotation:vec size:num"
+			+ (
+				" bookmarks:dict"
+				if data.camera is Dictionary and data.camera.has("bookmarks")
+				else ""
+			)
+		)
 		or data.camera.size < 1
 		or data.camera.size > Rules.SKIRMISH_CAMERA_MAX_SIZE
 	):
 		return _fail("Invalid saved camera.")
+	if data.camera.has("bookmarks"):
+		for bk in data.camera.bookmarks:
+			var bpos = data.camera.bookmarks[bk]
+			if bk not in ["1", "2", "3", "4"] or not _type(bpos, "vec"):
+				return _fail("Invalid saved camera bookmarks.")
 	for index in data.players.size():
 		var side = data.players[index]
 		if not _shape(
@@ -322,13 +393,45 @@ func validate(data):
 		var shield_max = Technology.shield_capacity(
 			unit.role, sides[unit.player].faction, sides[unit.player].technology
 		)
-		if (shield_max > 0) != unit.has("plasma_shield"):
-			return _fail("Plasma shield does not match unit research.")
+		var vet = load("res://source/match/combat/Veterancy.gd")
+		var vet_factor: float = vet.hp_factor(vet.rank_for(float(unit.get("experience", 0.0))))
+		var mut_hp_mult: float = 1.0
+		var mut_shield_bonus: float = 0.0
+		if not str(data.settings.get("mission_id", "")).is_empty():
+			var hub_cls = load("res://source/match/campaign/CampaignHubState.gd")
+			var mut_slot: Dictionary = hub_cls.FACTION_MUTATIONS.get(
+				sides[unit.player].faction, {}
+			).get(unit.role, {})
+			for br in ["A", "B"]:
+				if mut_slot.has(br):
+					mut_hp_mult = maxf(mut_hp_mult, float(mut_slot[br].get("hp_mult", 1.0)))
+					mut_shield_bonus = maxf(mut_shield_bonus, float(mut_slot[br].get("shields_bonus", 0.0)))
+		var conquest_hp_mult: float = 1.0
+		var conquest_shield_bonus: float = 0.0
+		if data.settings.has("conquest_modifiers"):
+			var cm: Dictionary = data.settings.conquest_modifiers
+			var human_id: String = "player-%d" % int(data.settings.visible_player)
+			if unit.player == human_id:
+				conquest_hp_mult = float(cm.hp_mult)
+				conquest_shield_bonus = float(cm.shields_bonus)
+			else:
+				conquest_hp_mult = float(cm.enemy_hp_mult)
+		var max_shield_with_mut: float = (
+			(shield_max + mut_shield_bonus + conquest_shield_bonus) * vet_factor
+			if (shield_max > 0.0 or mut_shield_bonus > 0.0)
+			else 0.0
+		)
+		if shield_max > 0.0:
+			shield_max *= vet_factor
 		if unit.has("plasma_shield"):
+			if max_shield_with_mut <= 0.0:
+				return _fail("Plasma shield does not match unit research.")
 			if not _shape(unit.plasma_shield, "charge:num damage_age:maybenum"):
 				return false
-			if unit.plasma_shield.charge > shield_max:
+			if unit.plasma_shield.charge > max_shield_with_mut + 0.000001:
 				return _fail("Invalid plasma shield charge.")
+		elif shield_max > 0.0:
+			return _fail("Plasma shield does not match unit research.")
 		if (
 			not _air(unit)
 			or not _weapon_mode(unit)
@@ -346,8 +449,9 @@ func validate(data):
 				)
 			)
 		maximum *= Technology.health_factor(unit.role, sides[unit.player].technology)
-		var vet = load("res://source/match/combat/Veterancy.gd")
-		maximum *= vet.hp_factor(vet.rank_for(float(unit.get("experience", 0.0))))
+		maximum *= vet_factor
+		maximum *= mut_hp_mult
+		maximum *= conquest_hp_mult
 		if unit.hp <= 0 or unit.hp > maximum + 0.000001 or unit.weapon_left > 120:
 			return _fail("Invalid unit health or cooldown.")
 		if building != (unit.construction != null) or (building and unit.construction > 1):
@@ -741,10 +845,78 @@ func _settings(settings):
 			"visibility:int visible_player:int skirmish:bool advanced_start:bool battlefield_events:bool "
 			+ "starting_resources_multiplier:int "
 			+ "map_path:text match_seed:signedint mission_id:text players:list"
+			+ (
+				" tactical_doctrine:text"
+				if settings is Dictionary and settings.has("tactical_doctrine")
+				else ""
+			)
+			+ (
+				" victory_mode:text"
+				if settings is Dictionary and settings.has("victory_mode")
+				else ""
+			)
 			+ (" scenario:dict" if settings is Dictionary and settings.has("scenario") else "")
+			+ (
+				" conquest_modifiers:dict"
+				if settings is Dictionary and settings.has("conquest_modifiers")
+				else ""
+			)
 		)
 	):
 		return false
+	if settings.has("tactical_doctrine") and (
+		settings.tactical_doctrine.is_empty() or settings.tactical_doctrine.length() > 64
+	):
+		return _fail("Invalid tactical doctrine.")
+	if settings.has("victory_mode") and settings.victory_mode not in ["annihilation", "relay_domination"]:
+		return _fail("Invalid victory mode.")
+	if settings.has("conquest_modifiers"):
+		var cm = settings.conquest_modifiers
+		var cm_shape := (
+			"hp_mult:num enemy_hp_mult:num shields_bonus:num"
+			+ (" ascension:int" if cm is Dictionary and cm.has("ascension") else "")
+			+ (" node_id:text" if cm is Dictionary and cm.has("node_id") else "")
+			+ (" active_decrees:list" if cm is Dictionary and cm.has("active_decrees") else "")
+			+ (" active_mutators:list" if cm is Dictionary and cm.has("active_mutators") else "")
+			+ (" modifiers:dict" if cm is Dictionary and cm.has("modifiers") else "")
+		)
+		if (
+			not _shape(cm, cm_shape)
+			or cm.hp_mult < 0.5
+			or cm.hp_mult > 2.5
+			or cm.enemy_hp_mult < 1.0
+			or cm.enemy_hp_mult > 2.5
+			or cm.shields_bonus < 0.0
+			or cm.shields_bonus > 100.0
+		):
+			return _fail("Invalid conquest modifiers.")
+		if cm.has("ascension") and (cm.ascension < 1 or cm.ascension > 10):
+			return _fail("Invalid conquest ascension.")
+		if cm.has("node_id") and cm.node_id.length() > 64:
+			return _fail("Invalid conquest node id.")
+		if cm.has("active_decrees"):
+			if cm.active_decrees.size() > 64:
+				return _fail("Too many conquest decrees.")
+			for d in cm.active_decrees:
+				if not (d is String) or d.is_empty() or d.length() > 64:
+					return _fail("Invalid conquest decree.")
+		if cm.has("active_mutators"):
+			if cm.active_mutators.size() > 32:
+				return _fail("Too many conquest mutators.")
+			for m in cm.active_mutators:
+				if not (m is String) or m.is_empty() or m.length() > 64:
+					return _fail("Invalid conquest mutator.")
+		if cm.has("modifiers"):
+			for mk in cm.modifiers:
+				var mv = cm.modifiers[mk]
+				if (
+					not (mk is String)
+					or mk.is_empty()
+					or mk.length() > 64
+					or not (mv is int or mv is float)
+					or not is_finite(float(mv))
+				):
+					return _fail("Invalid conquest modifier entry.")
 	if (
 		not settings.skirmish
 		or settings.visibility > 2
@@ -765,9 +937,17 @@ func _settings(settings):
 		if settings.players.size() != 2:
 			return false
 		var operation = Campaigns.operations()[settings.mission_id]
-		if settings.map_path != operation.map:
+		var legacy = LEGACY_OPERATIONS.get(settings.mission_id, {})
+		if settings.map_path == operation.map:
+			map_size = operation.size
+		elif (
+			not _has_campaign_scenario
+			and not legacy.is_empty()
+			and settings.map_path == legacy.map
+		):
+			map_size = legacy.size
+		else:
 			return false
-		map_size = operation.size
 	elif settings.mission_id == "" and settings.map_path in Rules.MAPS:
 		map_size = Vector2(Rules.MAPS[settings.map_path].size)
 	else:
@@ -788,9 +968,17 @@ func _settings(settings):
 			(
 				"color:color controller:int spawn_index_offset:int faction:text difficulty:int "
 				+ "spawn_index:signedint team:signedint"
+				+ (" handicap:num" if side is Dictionary and side.has("handicap") else "")
+				+ (" personality:text" if side is Dictionary and side.has("personality") else "")
 			)
 		):
 			return false
+		if side.has("handicap") and (side.handicap < 0.75 or side.handicap > 1.5):
+			return _fail("Invalid player handicap.")
+		if side.has("personality") and (
+			side.personality not in ["balanced", "bulwark", "blitzkrieg", "sky_marshal", "spec_ops"]
+		):
+			return _fail("Invalid AI personality.")
 		spawn_index += side.spawn_index_offset + (1 if index > 0 else 0)
 		if (
 			side.controller != (1 if index == 0 else 2)
@@ -2310,6 +2498,7 @@ func _campaign_scenario(scenario, mission_id):
 		(
 			"mission_id:text stage:int collected_black_boxes:list "
 			+ "allied_squads:list boss_parts:list phase_timer:num"
+			+ (" module:dict" if scenario is Dictionary and scenario.has("module") else "")
 		)
 	):
 		return false

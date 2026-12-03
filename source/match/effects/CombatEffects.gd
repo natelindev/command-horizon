@@ -739,7 +739,12 @@ func impact(unit, source, point, weapon = {}):
 	if not heavy or not explosive_impact(source, weapon):
 		_water_impact(point, 1.0 if heavy else .3)
 	var ground_hit = point.y - _ground_height(point) < 1.6
-	var direction = source.global_position.direction_to(point)
+	var origin: Vector3 = (
+		source.global_position
+		if is_instance_valid(source) and source is Node3D
+		else point + Vector3.UP
+	)
+	var direction = origin.direction_to(point)
 	var armor = CombatRules.armor_for(unit.type)
 	if armor in [1, 2] and not explosive_impact(source, weapon):
 		_ricochet(unit, point, direction)
@@ -747,8 +752,18 @@ func impact(unit, source, point, weapon = {}):
 		if explosive_impact(source, weapon):
 			_explosion(point, .95, ground_hit)
 		else:
+			var fac: String = (
+				source.player.faction
+				if (
+					is_instance_valid(source)
+					and "player" in source
+					and is_instance_valid(source.player)
+					and "faction" in source.player
+				)
+				else "bastion"
+			)
 			_armor_impact(
-				point, direction, ground_hit, FACTION_FIRE.get(source.player.faction, RAIL_FIRE)
+				point, direction, ground_hit, FACTION_FIRE.get(fac, RAIL_FIRE)
 			)
 	else:
 		_puff("flash", point, Vector3.ZERO, Color("ffe2a8"), 0.24)
@@ -774,6 +789,8 @@ func impact(unit, source, point, weapon = {}):
 static func explosive_impact(source, weapon = {}):
 	if not weapon.is_empty():
 		return weapon.get("kind", "") in ["rocket", "missile", "bomb", "warhead"]
+	if not is_instance_valid(source) or not ("type" in source):
+		return false
 	return (
 		source.type
 		in ["RocketInfantry", "MercenaryLancer", "Helicopter", "AntiAirTurret", "Fighter"]

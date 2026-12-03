@@ -60,8 +60,13 @@ func _ready():
 	# and progress, so one converted material per original is sufficient.
 	var converted = {}
 	for mesh in meshes:
+		if mesh.mesh == null:
+			continue
 		var original_override = mesh.material_override
+		var surface_override_count: int = mesh.get_surface_override_material_count()
 		for surface in mesh.mesh.get_surface_count():
+			if surface < 0 or surface >= surface_override_count:
+				continue
 			var original = mesh.get_active_material(surface)
 			if not converted.has(original):
 				var material = ShaderMaterial.new()
@@ -191,9 +196,12 @@ func finish():
 		if effects != null:
 			effects.construction_completed(_unit, rig.bounds if rig != null else AABB())
 	for entry in _surfaces:
-		if is_instance_valid(entry[0]):
-			entry[0].set_surface_override_material(entry[1], entry[2])
-			entry[0].material_override = entry[3]
+		var mesh_node = entry[0]
+		var surface_idx: int = int(entry[1])
+		if is_instance_valid(mesh_node):
+			if surface_idx >= 0 and surface_idx < mesh_node.get_surface_override_material_count():
+				mesh_node.set_surface_override_material(surface_idx, entry[2])
+			mesh_node.material_override = entry[3]
 	_surfaces.clear()
 	if rig != null:
 		rig.queue_free()

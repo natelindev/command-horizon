@@ -128,6 +128,24 @@ static func standardize(game) -> bool:
 	return true
 
 
+static func restore_home_fields(game) -> void:
+	if (
+		not game.settings.skirmish
+		or not game.settings.mission_id.is_empty()
+		or game.settings.map_path.get_file().get_basename() not in MAPS
+	):
+		return
+	for deposit in game.map.get_node("Resources").get_children():
+		if (
+			is_instance_valid(deposit)
+			and not deposit.is_queued_for_deletion()
+			and "resource_a" in deposit
+			and not ("wreck_role" in deposit)
+			and deposit.harvest_origin != Vector3.INF
+		):
+			deposit.is_home_field = true
+
+
 static func _choose(map, home, obstacles, reservations, plans) -> Dictionary:
 	var heading = home.direction.angle()
 	for radius in [9.0, 8.8, 9.2, 9.4, 9.6]:

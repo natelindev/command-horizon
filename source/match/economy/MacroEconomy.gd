@@ -2,8 +2,9 @@ extends RefCounted
 
 
 ## Player-directed macro effects; active targets are persisted by the snapshot.
-const MOBILIZATION_LOGISTICS_COST = 10.0
+const MOBILIZATION_LOGISTICS_COST = 15.0
 const FORTIFY_LOGISTICS_COST = 10.0
+const PULSE_RADAR_LOGISTICS_COST = 10.0
 
 
 static func definitions(faction: String) -> Array:
@@ -25,9 +26,21 @@ static func definitions(faction: String) -> Array:
 				"duration": 30.0,
 			},
 			{
+				"id": "pulse_radar",
+				"name": "Pulse Radar",
+				"key": "W",
+				"description":
+				"Spend 10 Logistics to scan a 16 m area anywhere on the map for 10 seconds, revealing fog and stealth.",
+				"target_type": "target_point",
+				"cooldown": 35.0,
+				"range": 1000.0,
+				"radius": 16.0,
+				"duration": 10.0,
+			},
+			{
 				"id": "fortify_grid",
 				"name": "Fortify Grid",
-				"key": "W",
+				"key": "E",
 				"description":
 				"Spend 10 Logistics to repair damaged friendly structures and reinforce armor.",
 				"target_type": "instant",
@@ -56,9 +69,9 @@ static func definitions(faction: String) -> Array:
 				"name": "Wasteland Mobilization",
 				"key": "Q",
 				"description":
-				"Spend 10 Logistics to accelerate all friendly production facilities by 40% for 20 seconds.",
+				"Spend 15 Logistics to accelerate all friendly production facilities by 40% for 20 seconds and spawn +1 free Rifleman per batch.",
 				"target_type": "instant",
-				"cooldown": 30.0,
+				"cooldown": 45.0,
 				"duration": 20.0,
 			}
 		]
@@ -67,10 +80,21 @@ static func definitions(faction: String) -> Array:
 
 static func execute(unit, ability, point: Vector3, target) -> bool:
 	var player = unit.player
+	if ability.id == "pulse_radar":
+		if player.logistics < PULSE_RADAR_LOGISTICS_COST:
+			return false
+		player.logistics -= PULSE_RADAR_LOGISTICS_COST
+		ability.is_active = true
+		ability.active_left = ability.duration
+		ability.effect_position = point
+		player.emit_changed()
+		return true
 	if ability.id == "wasteland_mobilization":
 		if player.logistics < MOBILIZATION_LOGISTICS_COST:
 			return false
 		player.logistics -= MOBILIZATION_LOGISTICS_COST
+		if unit._match != null:
+			player.set_meta("wasteland_mobilization_until", unit._match.simulation_time + 20.0)
 		for structure in player.live_units():
 			if valid_facility(player, structure):
 				player.production_boosts = player.production_boosts.filter(

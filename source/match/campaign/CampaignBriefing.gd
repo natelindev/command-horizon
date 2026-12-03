@@ -76,6 +76,8 @@ func _ready():
 	add_child(theater)
 	objectives = Label.new()
 	objectives.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	objectives.clip_text = true
+	objectives.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	objectives.add_theme_font_size_override("font_size", 17)
 	objectives.add_theme_color_override("font_color", Color("f2e8cf"))
 	objectives.add_theme_color_override("font_shadow_color", Color.BLACK)
@@ -287,9 +289,9 @@ func _layout():
 	if size.y < 600:
 		objectives.size.x = maxf(1, size.x - 48)
 		var avail_h: float = maxf(24.0, dialogue_panel.position.y - 24.0)
-		var obj_h: float = minf(objectives.get_combined_minimum_size().y, avail_h * 0.45)
-		objectives.size.y = obj_h
+		var obj_h: float = clampf(objectives.get_combined_minimum_size().y, 20.0, avail_h * 0.45)
 		objectives.position = Vector2(24, maxf(12, dialogue_panel.position.y - obj_h - 12))
+		objectives.size.y = maxf(16.0, minf(obj_h, dialogue_panel.position.y - objectives.position.y - 8.0))
 		theater.position.y = 10
 		theater.size.y = maxf(1, minf(size.y * .24, objectives.position.y - 18))
 	else:

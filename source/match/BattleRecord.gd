@@ -157,10 +157,13 @@ func _built(unit):
 
 
 func _credit_destroy(victim, killer) -> void:
-	if not is_instance_valid(victim) or not _owned(killer):
+	if not is_instance_valid(victim) or not is_instance_valid(killer) or game.restoring or game.finished:
+		return
+	var killer_player = killer.player if "player" in killer else killer
+	if killer_player != game._get_human_player():
 		return
 	if "player" in victim and load("res://source/match/Players.gd").allied(
-		victim.player, killer.player
+		victim.player, killer_player
 	):
 		return
 	var vid: int = victim.get_instance_id()

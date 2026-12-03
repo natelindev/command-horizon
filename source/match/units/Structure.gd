@@ -46,6 +46,13 @@ func mark_as_under_construction():
 	_construction_progress = 0.0
 	if hp == null:
 		await ready
+	if has_node("Geometry"):
+		var geom = get_node("Geometry")
+		if geom.has_meta("gpu_batch_renderer"):
+			var renderer_ref = geom.get_meta("gpu_batch_renderer")
+			var renderer = renderer_ref.get_ref() if renderer_ref is WeakRef else renderer_ref
+			if renderer != null and renderer.has_method("unbatch_unit"):
+				renderer.unbatch_unit(self)
 	hp = _foundation_hp()
 	_setup_autonomous_assembly()
 	var visual = ConstructionVisual.new()

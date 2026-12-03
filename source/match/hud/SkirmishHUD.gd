@@ -343,7 +343,7 @@ func _process(_delta):
 	if _briefing.position.y != target_y:
 		_briefing.position.y = target_y
 	if _is_campaign():
-		var help = CampaignObjectives.instructions(get_parent())
+		var help: String = str(CampaignObjectives.instructions(get_parent()))
 		if help != _last_campaign_help:
 			_last_campaign_help = help
 			_objective.tooltip_text = help
@@ -613,12 +613,18 @@ func _open_menu():
 	var network = load("res://source/match/network/NetworkGate.gd").session_for(get_parent())
 	if _overlay != null or get_parent().finished:
 		return
+	var coop := _is_coop_mode()
 	_menu_was_paused = get_tree().paused
-	if network == null:
+	if network == null and not coop:
 		get_tree().paused = true
-	elif network.authority:
+	elif network != null and network.authority:
 		network.submit({"kind": "pause", "value": true})
-	var box = _make_overlay("Battle paused" if get_tree().paused else "Network battle", true)
+	var title_key: String = (
+		"Battle paused"
+		if get_tree().paused
+		else ("Co-op battle" if coop else "Network battle")
+	)
+	var box = _make_overlay(title_key, true)
 	var resume = _button(box, "Resume battle", _close_menu)
 	resume.theme_type_variation = "BattlePrimaryButton"
 	resume.grab_focus()
@@ -645,14 +651,27 @@ func _close_menu():
 	_overlay.queue_free()
 	_overlay = null
 	var network = load("res://source/match/network/NetworkGate.gd").session_for(get_parent())
-	if network == null:
+	if network == null and not _is_coop_mode():
 		get_tree().paused = _menu_was_paused
-	elif network.authority:
+	elif network != null and network.authority:
 		network.submit({"kind": "pause", "value": _menu_was_paused})
 
 
 func show_result(result):
 	load("res://source/match/hud/SkirmishResults.gd").build(self, result)
+
+
+func _is_conquest() -> bool:
+	var game = get_parent()
+	return is_instance_valid(game) and game.has_meta("conquest_state")
+
+
+func _report_conquest_result(outcome: String) -> void:
+	if not _is_conquest():
+		return
+	var cs = get_parent().get_meta("conquest_state")
+	if cs != null and cs.has_method("record_match_outcome"):
+		cs.record_match_outcome(outcome)
 
 
 func _back_to_setup():
@@ -669,7 +688,20 @@ func _back_to_setup():
 		get_tree().change_scene_to_file(destination)
 		return
 	get_tree().paused = false
-	if _is_campaign():
+	if _is_conquest():
+		var game = get_parent()
+		var cs = game.get_meta("conquest_state")
+		if game.finished and cs != null and cs.has_method("record_match_outcome"):
+			cs.record_match_outcome("Victory" if str(game.result).ends_with("Victory") else "Defeat")
+		var conquest_cls = load("res://source/conquest/ConquestState.gd")
+		if conquest_cls != null:
+			conquest_cls.set_active_run(cs, get_tree())
+		var ui = load("res://source/conquest/ConquestMapUI.tscn").instantiate()
+		ui.state = cs
+		get_tree().root.add_child(ui)
+		get_tree().current_scene = ui
+		game.queue_free()
+	elif _is_campaign():
 		var game = get_parent()
 		var state = load("res://source/match/campaign/CampaignHubState.gd").new()
 		var path = state.path_for(game)
@@ -697,11 +729,14 @@ func continue_campaign_to(next_op: String):
 	)
 	if not opponents.is_empty():
 		difficulty = opponents[0].difficulty
-	var settings = launch.settings_for(next_op, difficulty)
+	var hub_p: String = (
+		str(game.get("hub_state_path"))
+		if "hub_state_path" in game and not str(game.get("hub_state_path")).is_empty()
+		else ""
+	)
+	var settings = launch.settings_for(next_op, difficulty, "", hub_p)
 	if settings != null:
-		var root = get_tree().root
-		game.queue_free()
-		launch.deploy(root, settings)
+		launch.deploy(game, settings)
 
 
 func _is_campaign():
@@ -709,6 +744,8 @@ func _is_campaign():
 
 
 func _setup_title():
+	if _is_conquest():
+		return "Conquest Star-Map"
 	return "Command hub" if _is_campaign() else "Skirmish setup"
 
 
@@ -719,6 +756,10 @@ func _match_label():
 
 
 func _back_to_menu():
+	if _is_conquest():
+		var conquest_cls = load("res://source/conquest/ConquestState.gd")
+		if conquest_cls != null:
+			conquest_cls.clear_active_run(get_tree())
 	var network = load("res://source/match/network/NetworkGate.gd").session_for(get_parent())
 	if network != null:
 		network.shutdown()

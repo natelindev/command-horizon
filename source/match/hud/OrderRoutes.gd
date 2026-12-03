@@ -58,7 +58,11 @@ func target_point_for(unit, entry: Dictionary) -> Vector3:
 	if entry.has("target"):
 		var raw = entry.target
 		var tgt = raw.get_ref() if raw is WeakRef else raw
-		if is_instance_valid(tgt) and not tgt.is_queued_for_deletion():
+		if (
+			is_instance_valid(tgt)
+			and not tgt.is_queued_for_deletion()
+			and (not ("hp" in tgt) or tgt.hp == null or tgt.hp > 0.0)
+		):
 			return tgt.global_position
 		return Vector3.INF
 	if (
@@ -67,7 +71,11 @@ func target_point_for(unit, entry: Dictionary) -> Vector3:
 		and "_target_unit" in unit.action
 	):
 		var act_tgt = unit.action._target_unit
-		if is_instance_valid(act_tgt) and not act_tgt.is_queued_for_deletion():
+		if (
+			is_instance_valid(act_tgt)
+			and not act_tgt.is_queued_for_deletion()
+			and (not ("hp" in act_tgt) or act_tgt.hp == null or act_tgt.hp > 0.0)
+		):
 			return act_tgt.global_position
 	if entry.has("point") and entry.point is Vector3 and entry.point.is_finite():
 		return entry.point
@@ -155,29 +163,86 @@ func _draw():
 			and is_instance_valid(unit.action)
 			and "origin" in unit.action
 		):
-			var pal = _palette_for(faction)
-			var start = camera.unproject_position(unit.action.origin)
-			var end = camera.unproject_position(unit.action.endpoint)
-			draw_line(start, end, Color(pal.ink.r, pal.ink.g, pal.ink.b, 0.55), 4.0, true)
-			draw_dashed_line(start, end, Color(pal.move, 0.78), 2.0, 8.0, true)
-			_draw_waypoint_badge(start, faction, pal.move, pal.ink, "")
-			_draw_waypoint_badge(end, faction, pal.move, pal.ink, "")
-		var previous = camera.unproject_position(unit.global_position)
+			if (
+				not camera.is_position_behind(unit.action.origin)
+				and not camera.is_position_behind(unit.action.endpoint)
+			):
+				var pal = _palette_for(faction)
+				var start = camera.unproject_position(unit.action.origin)
+				var end = camera.unproject_position(unit.action.endpoint)
+				draw_line(start, end, Color(pal.ink.r, pal.ink.g, pal.ink.b, 0.55), 4.0, true)
+				draw_dashed_line(start, end, Color(pal.move, 0.78), 2.0, 8.0, true)
+				_draw_waypoint_badge(start, faction, pal.move, pal.ink, "")
+				_draw_waypoint_badge(end, faction, pal.move, pal.ink, "")
+		var movement = unit.get_node_or_null("Movement")
+		var nav_map: RID = (
+			movement.get_navigation_map()
+			if movement != null and movement is NavigationAgent3D
+			else RID()
+		)
+		var prev_world: Vector3 = unit.global_position
 		for index in range(points.size()):
 			var entry = points[index]
 			var world_pt = target_point_for(unit, entry)
 			if not world_pt.is_finite():
 				continue
-			var point = camera.unproject_position(world_pt)
 			var active = index == 0 and not orders.current.is_empty()
-			_draw_segment(previous, point, index, active, entry.get("kind", "move"), faction)
-			previous = point
+			var kind = entry.get("kind", "move")
+			var corners := PackedVector3Array()
+			if nav_map.is_valid() and NavigationServer3D.map_get_iteration_id(nav_map) > 0:
+				corners = NavigationServer3D.map_get_path(nav_map, prev_world, world_pt, true)
+			if corners.size() >= 2:
+				var leg_prev: Vector3 = corners[0]
+				for c_idx in range(1, corners.size()):
+					var leg_next: Vector3 = corners[c_idx]
+					if (
+						not camera.is_position_behind(leg_prev)
+						and not camera.is_position_behind(leg_next)
+					):
+						_draw_segment_line(
+							camera.unproject_position(leg_prev),
+							camera.unproject_position(leg_next),
+							active,
+							kind,
+							faction
+						)
+					leg_prev = leg_next
+				if (
+					leg_prev.distance_squared_to(world_pt) > 0.04
+					and not camera.is_position_behind(leg_prev)
+					and not camera.is_position_behind(world_pt)
+				):
+					_draw_segment_line(
+						camera.unproject_position(leg_prev),
+						camera.unproject_position(world_pt),
+						active,
+						kind,
+						faction
+					)
+				if not camera.is_position_behind(world_pt):
+					var color = _order_color(kind, faction, active)
+					var pal = _palette_for(faction)
+					_draw_waypoint_badge(
+						camera.unproject_position(world_pt), faction, color, pal.ink, str(index + 1)
+					)
+			elif (
+				not camera.is_position_behind(prev_world)
+				and not camera.is_position_behind(world_pt)
+			):
+				_draw_segment(
+					camera.unproject_position(prev_world),
+					camera.unproject_position(world_pt),
+					index,
+					active,
+					kind,
+					faction
+				)
+			prev_world = world_pt
 
 
-func _draw_segment(
+func _draw_segment_line(
 	previous: Vector2,
 	point: Vector2,
-	index: int,
 	active: bool,
 	kind: String = "move",
 	faction: String = "bastion"
@@ -191,6 +256,19 @@ func _draw_segment(
 	else:
 		draw_dashed_line(previous, point, color, 1.8, 7.0, true)
 	_route_pulse(previous, point, color, pal.hi, faction)
+
+
+func _draw_segment(
+	previous: Vector2,
+	point: Vector2,
+	index: int,
+	active: bool,
+	kind: String = "move",
+	faction: String = "bastion"
+):
+	var pal = _palette_for(faction)
+	var color = _order_color(kind, faction, active)
+	_draw_segment_line(previous, point, active, kind, faction)
 	_draw_waypoint_badge(point, faction, color, pal.ink, str(index + 1))
 
 

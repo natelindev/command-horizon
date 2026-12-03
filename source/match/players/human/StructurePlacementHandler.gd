@@ -17,10 +17,12 @@ const ROTATION_BY_KEY_STEP = 45.0
 const ROTATION_DEAD_ZONE_DISTANCE = 0.1
 const GRID_SNAP = 1.0
 const SMELTER_TETHER_RADIUS = 15.0
+const SMELTER_SLAG_RADIUS = 8.0
 const CONDENSER_EXCLUSION_RADIUS = 8.0
 const CONDENSER_LATTICE_RADIUS = 14.0
 const REPAIR_DEPOT_RADIUS = 5.0
 const POWER_OVERDRIVE_RADIUS = 12.0
+const CATALYST_RADIUS = 12.0
 
 const MATERIALS_ROOT = "res://source/match/resources/materials/"
 const BLUEPRINT_VALID_PATH = MATERIALS_ROOT + "blueprint_valid.material.tres"
@@ -36,6 +38,7 @@ var _blueprint_rotating = false
 var _placement_range = null
 var _preview_rings: Array = []
 var _exclusion_rings: Array = []
+var _static_rings: Array = []
 var _tethers: Array = []
 var _feedback
 var _footprint
@@ -358,6 +361,51 @@ func _make_preview_ring(radius: float, color: Color) -> MeshInstance3D:
 	return ring
 
 
+func _make_tether_beam(origin: Vector3, target_pos: Vector3, color: Color) -> MeshInstance3D:
+	var flat_a := Vector2(origin.x, origin.z)
+	var flat_b := Vector2(target_pos.x, target_pos.z)
+	var dist := flat_a.distance_to(flat_b)
+	var beam = MeshInstance3D.new()
+	var box = BoxMesh.new()
+	box.size = Vector3(0.14, 0.05, maxf(0.1, dist))
+	beam.mesh = box
+	var mat = StandardMaterial3D.new()
+	mat.albedo_color = color
+	mat.emission_enabled = true
+	mat.emission = Color(color.r, color.g, color.b, 1.0)
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	beam.material_override = mat
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(beam)
+	var mid = (origin + target_pos) * 0.5 + Vector3.UP * 0.2
+	var look_tgt = target_pos + Vector3.UP * 0.2
+	beam.global_position = mid
+	if not mid.is_equal_approx(look_tgt):
+		beam.look_at(look_tgt, Vector3.UP)
+	return beam
+
+
+func _setup_catalyst_previews() -> void:
+	if _match == null or _match.map == null or not "points_of_interest" in _match.map:
+		return
+	var players_mod = load("res://source/match/Players.gd")
+	for site in _match.map.points_of_interest:
+		if (
+			not is_instance_valid(site)
+			or site.is_queued_for_deletion()
+			or not ("kind" in site)
+			or site.kind != "refinery"
+			or site.hp <= 0.0
+		):
+			continue
+		if site.player != null and players_mod.allied(site.player, _player):
+			var cat_ring = _make_preview_ring(CATALYST_RADIUS, Color(0.36, 0.90, 0.78, 0.45))
+			add_child(cat_ring)
+			cat_ring.global_position = site.global_position + Vector3.UP * 0.085
+			_static_rings.append(cat_ring)
+
+
 func _setup_structure_previews(role: String, origin: Vector3) -> void:
 	_clear_structure_previews()
 	if role == "RepairDepot":
@@ -375,6 +423,13 @@ func _setup_structure_previews(role: String, origin: Vector3) -> void:
 		add_child(r)
 		r.global_position = origin + Vector3.UP * 0.08
 		_preview_rings.append(r)
+		var r_prof = load("res://source/match/economy/RefiningProfile.gd")
+		if r_prof.has_tech(_player, "slag_recirculation"):
+			var sr = _make_preview_ring(SMELTER_SLAG_RADIUS, Color(0.98, 0.56, 0.24, 0.55))
+			add_child(sr)
+			sr.global_position = origin + Vector3.UP * 0.085
+			_preview_rings.append(sr)
+		_setup_catalyst_previews()
 	elif role == "PhaseCondenser":
 		var lat = _make_preview_ring(CONDENSER_LATTICE_RADIUS, Color(0.38, 0.88, 0.98, 0.50))
 		add_child(lat)
@@ -391,6 +446,7 @@ func _setup_structure_previews(role: String, origin: Vector3) -> void:
 				add_child(ex)
 				ex.global_position = u.global_position + Vector3.UP * 0.09
 				_exclusion_rings.append(ex)
+		_setup_catalyst_previews()
 
 
 func _refresh_structure_previews() -> void:
@@ -405,43 +461,57 @@ func _refresh_structure_previews() -> void:
 		if _pending_structure_prototype != null
 		else ""
 	)
+	for t in _tethers:
+		if is_instance_valid(t):
+			t.queue_free()
+	_tethers.clear()
+	var flat_a := Vector2(origin.x, origin.z)
 	if role == "ForwardRefinery":
-		for t in _tethers:
-			if is_instance_valid(t):
-				t.queue_free()
-		_tethers.clear()
 		var max_sq := SMELTER_TETHER_RADIUS * SMELTER_TETHER_RADIUS
 		var deposits := get_tree().get_nodes_in_group("resource_units")
 		for dep in deposits:
 			if not is_instance_valid(dep) or dep.is_queued_for_deletion():
 				continue
 			var d_pos: Vector3 = dep.global_position
-			var flat_a := Vector2(origin.x, origin.z)
-			var flat_b := Vector2(d_pos.x, d_pos.z)
-			var dist_sq := flat_a.distance_squared_to(flat_b)
+			var dist_sq := flat_a.distance_squared_to(Vector2(d_pos.x, d_pos.z))
 			if dist_sq <= max_sq and dist_sq > 0.01:
-				var beam = MeshInstance3D.new()
-				var box = BoxMesh.new()
-				var dist = sqrt(dist_sq)
-				box.size = Vector3(0.14, 0.05, dist)
-				beam.mesh = box
-				var mat = StandardMaterial3D.new()
-				mat.albedo_color = Color(0.98, 0.80, 0.26, 0.82)
-				mat.emission_enabled = true
-				mat.emission = Color(0.98, 0.80, 0.26)
-				mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-				mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-				beam.material_override = mat
-				beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-				add_child(beam)
-				var mid = (origin + d_pos) * 0.5 + Vector3.UP * 0.2
-				beam.global_position = mid
-				beam.look_at(d_pos + Vector3.UP * 0.2, Vector3.UP)
-				_tethers.append(beam)
+				_tethers.append(_make_tether_beam(origin, d_pos, Color(0.98, 0.80, 0.26, 0.82)))
+		var r_prof = load("res://source/match/economy/RefiningProfile.gd")
+		if r_prof.has_tech(_player, "slag_recirculation"):
+			var slag_sq := SMELTER_SLAG_RADIUS * SMELTER_SLAG_RADIUS
+			for u in _player.get_children():
+				if (
+					not is_instance_valid(u)
+					or u.is_queued_for_deletion()
+					or not ("type" in u)
+					or u.type not in ["VehicleFactory", "AircraftFactory"]
+				):
+					continue
+				if u.has_method("is_constructed") and not u.is_constructed():
+					continue
+				var u_pos: Vector3 = u.global_position
+				var dist_sq := flat_a.distance_squared_to(Vector2(u_pos.x, u_pos.z))
+				if dist_sq <= slag_sq and dist_sq > 0.01:
+					_tethers.append(_make_tether_beam(origin, u_pos, Color(0.98, 0.56, 0.24, 0.82)))
+	elif role == "PhaseCondenser":
+		var min_sq := CONDENSER_EXCLUSION_RADIUS * CONDENSER_EXCLUSION_RADIUS
+		var max_sq := CONDENSER_LATTICE_RADIUS * CONDENSER_LATTICE_RADIUS
+		for u in _player.get_children():
+			if (
+				not is_instance_valid(u)
+				or u.is_queued_for_deletion()
+				or not ("type" in u)
+				or u.type != "PhaseCondenser"
+			):
+				continue
+			var u_pos: Vector3 = u.global_position
+			var dist_sq := flat_a.distance_squared_to(Vector2(u_pos.x, u_pos.z))
+			if dist_sq >= min_sq and dist_sq <= max_sq:
+				_tethers.append(_make_tether_beam(origin, u_pos, Color(0.38, 0.88, 0.98, 0.82)))
 
 
 func _clear_structure_previews() -> void:
-	for arr in [_preview_rings, _exclusion_rings, _tethers]:
+	for arr in [_preview_rings, _exclusion_rings, _static_rings, _tethers]:
 		for item in arr:
 			if is_instance_valid(item):
 				item.queue_free()

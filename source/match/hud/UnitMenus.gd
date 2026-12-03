@@ -692,12 +692,30 @@ func _refresh_core_stats(unit):
 	_core_stats.visible = true
 	var rules = load("res://source/match/combat/CombatRules.gd")
 	var dps_text = tr("DPS: —")
+	var profile_key = rules.PROFILES.get(unit.type, "")
 	if unit.attack_damage != null and unit.attack_interval != null and unit.attack_interval > 0.0:
 		var dps = float(unit.attack_damage) / float(unit.attack_interval)
 		dps_text = tr("DPS: %.1f") % dps
-		_stat_dps.tooltip_text = (
-			tr("Damage %.1f / %.2fs reload") % [float(unit.attack_damage), float(unit.attack_interval)]
+		var dps_tip := (
+			tr("Damage %.1f / %.2fs reload")
+			% [float(unit.attack_damage), float(unit.attack_interval)]
 		)
+		if not profile_key.is_empty() and rules.MULTIPLIERS.has(profile_key):
+			var mults = rules.MULTIPLIERS[profile_key]
+			dps_tip += (
+				"\n"
+				+ (
+					tr("%s vs Inf %.0f%% · Light %.0f%% · Heavy %.0f%% · Struct %.0f%%")
+					% [
+						tr(profile_key),
+						mults[0] * 100.0,
+						mults[1] * 100.0,
+						mults[2] * 100.0,
+						mults[3] * 100.0,
+					]
+				)
+			)
+		_stat_dps.tooltip_text = dps_tip
 	else:
 		_stat_dps.tooltip_text = tr("Unarmed unit")
 	_stat_dps.text = dps_text
@@ -710,18 +728,20 @@ func _refresh_core_stats(unit):
 	if unit.shields_max != null and unit.shields_max > 0:
 		armor_text += " · " + tr("Shield %d") % ceili(unit.shields_max)
 	_stat_armor.text = armor_text
-	var profile_key = rules.PROFILES.get(unit.type, "")
-	if not profile_key.is_empty() and rules.MULTIPLIERS.has(profile_key):
-		var mults = rules.MULTIPLIERS[profile_key]
+	if unit.shields_max != null and unit.shields_max > 0 and unit.hp != null and unit.hp_max != null:
 		_stat_armor.tooltip_text = (
-			tr("%s vs Inf %.0f%% · Light %.0f%% · Heavy %.0f%% · Struct %.0f%%")
+			tr("Armor: %s · Shield %d / %d + Hull %d / %d")
 			% [
-				tr(profile_key),
-				mults[0] * 100.0,
-				mults[1] * 100.0,
-				mults[2] * 100.0,
-				mults[3] * 100.0,
+				tr(armor_name),
+				ceili(unit.shields if unit.shields != null else 0.0),
+				ceili(unit.shields_max),
+				ceili(unit.hp),
+				ceili(unit.hp_max),
 			]
+		)
+	elif unit.hp != null and unit.hp_max != null:
+		_stat_armor.tooltip_text = (
+			tr("Armor: %s · Hull %d / %d") % [tr(armor_name), ceili(unit.hp), ceili(unit.hp_max)]
 		)
 	else:
 		_stat_armor.tooltip_text = armor_text
@@ -749,7 +769,14 @@ func _refresh_core_stats(unit):
 			if ref.active and ref.duration > 0.0:
 				rate = float(ref.target_refined) / float(ref.duration)
 			elif ref.mode == "helix":
-				rate = 0.25
+				var r_prof = load("res://source/match/economy/RefiningProfile.gd")
+				var tier_info: Dictionary = r_prof.helix_tier(
+					mini(ref.target_tier, ref.helix_max_tier())
+				)
+				if float(tier_info.get("time", 0.0)) > 0.0:
+					rate = float(tier_info.get("refined", 0)) / float(tier_info.get("time", 1.0))
+				else:
+					rate = 0.8
 			_refinery_rate.text = tr("Yield: %.2f cores/s · %d%%") % [rate, pct]
 			if ref.mode == "bastion":
 				_refinery_bonus.text = (
@@ -764,7 +791,11 @@ func _refresh_core_stats(unit):
 					else tr("Front bonus: +40% in Hot-Zone")
 				)
 			else:
-				_refinery_bonus.text = tr("Front bonus: Lattice resonance +20%")
+				_refinery_bonus.text = (
+					tr("Front bonus: Lattice resonance active")
+					if ref.is_lattice_aura_active()
+					else tr("Front bonus: Lattice resonance +20%")
+				)
 			var totals = unit.player.power_totals() if unit.player != null else Vector2i.ZERO
 			var brownout = totals.y > totals.x
 			_refinery_grid.text = (

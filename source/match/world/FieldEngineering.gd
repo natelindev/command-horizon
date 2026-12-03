@@ -438,6 +438,9 @@ func observed_by(player, mine) -> bool:
 		return false
 	if Players.allied(player, mine.player):
 		return true
+	if _revealed_by_sensor(player, mine):
+		return true
+	var cloak_cls = load("res://source/match/units/traits/OpticalCloak.gd")
 	for observer in get_tree().get_nodes_in_group("units"):
 		if not _living(observer) or not Players.allied(observer.player, player):
 			continue
@@ -447,7 +450,9 @@ func observed_by(player, mine) -> bool:
 		if not exposed and observer.movement_speed <= 0.0:
 			continue
 		var reach = (
-			float(observer.sight_range) if exposed else (12.0 if observer.type == "Worker" else 6.0)
+			float(observer.sight_range)
+			if exposed
+			else (cloak_cls.detector_range(observer) if cloak_cls.is_detector(observer) else 6.0)
 		)
 		if _flat_distance(observer.global_position, mine.global_position) > reach:
 			continue
@@ -457,6 +462,27 @@ func observed_by(player, mine) -> bool:
 			game.battlefield._terrain_visible(observer, origin, target, mine)
 			and game.battlefield.line_clear(origin, target, observer, mine)
 		):
+			return true
+	return false
+
+
+func _revealed_by_sensor(player, mine) -> bool:
+	if player == null or not is_inside_tree():
+		return false
+	var pos := Vector3(mine.global_position.x, 0.0, mine.global_position.z)
+	for manager in get_tree().get_nodes_in_group("active_target_flares"):
+		if not manager.is_active("target_flare") or not Players.allied(manager.unit.player, player):
+			continue
+		var flare = manager.get_ability("target_flare")
+		var center := Vector3(flare.effect_position.x, 0.0, flare.effect_position.z)
+		if flare.active_left > 0.0 and pos.distance_squared_to(center) <= flare.radius * flare.radius:
+			return true
+	for manager in get_tree().get_nodes_in_group("active_pulse_radars"):
+		if not manager.is_active("pulse_radar") or not Players.allied(manager.unit.player, player):
+			continue
+		var radar = manager.get_ability("pulse_radar")
+		var center := Vector3(radar.effect_position.x, 0.0, radar.effect_position.z)
+		if radar.active_left > 0.0 and pos.distance_squared_to(center) <= radar.radius * radar.radius:
 			return true
 	return false
 

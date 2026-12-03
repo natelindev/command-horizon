@@ -194,8 +194,12 @@ func _context_at(point):
 		or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
 	):
 		return ""
-	var placement = hud.get_parent()._get_human_player().get_node("StructurePlacementHandler")
-	if placement._structure_placement_started() or hud._assignment_kind != "":
+	var match_node = hud.get_parent() if is_instance_valid(hud) else null
+	var human = match_node._get_human_player() if is_instance_valid(match_node) else null
+	if not is_instance_valid(human):
+		return ""
+	var placement = human.get_node_or_null("StructurePlacementHandler")
+	if placement == null or placement._structure_placement_started() or hud._assignment_kind != "":
 		return ""
 	if not hud.direct_orders.kind.is_empty():
 		return hud.direct_orders.kind

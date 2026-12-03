@@ -99,7 +99,7 @@ const PLASMA_SHIELDS = {
 	"RocketInfantry": 17.6,
 	"SniperInfantry": 11.0,
 	"AssaultInfantry": 20.9,
-	"Hero": 60.5,
+	"Hero": 95.0,
 	"Tank": 63.25,
 	"CombatRobot": 71.5,
 	"AdvancedTank": 79.75,

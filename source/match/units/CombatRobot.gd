@@ -4,11 +4,14 @@ const SWITCH_SECONDS = 2.0
 const PRECISION_RANGE = 12.0
 const INTERCEPTION_RANGE = 8.0
 const MODES = ["precision", "interception"]
-var weapon_mode = "precision"
 var pending_weapon_mode = ""
 var weapon_switch_left = 0.0
 var _mode_badge
 var _badge_elapsed = 0.0
+
+
+func _init():
+	weapon_mode = "precision"
 
 
 func ability_definitions() -> Array:

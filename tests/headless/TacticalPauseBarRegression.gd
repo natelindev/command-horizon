@@ -188,9 +188,12 @@ func _test_qol_mounting_and_handlers():
 
 	# CollectingResourcesSequentially with depleted/missing resource -> needs_assignment()
 	var collect_script = load("res://source/match/units/actions/CollectingResourcesSequentially.gd")
-	var action = collect_script.new(null)
+	var deposits = get_nodes_in_group("resource_units")
+	_check(not deposits.is_empty(), "Expected at least 1 resource deposit in match")
+	var action = collect_script.new(deposits[0] if not deposits.is_empty() else null)
 	workers[0].issue_manual_order(action)
-	action._wait(action.Wait.DEPLETED)
+	if is_instance_valid(action):
+		action._wait(action.Wait.DEPLETED)
 	_check(
 		idle_handler.get_idle_workers().has(workers[0]),
 		"Worker with needs_assignment() must count as idle"

@@ -188,18 +188,19 @@ func campaign_finished(faction = "bastion"):
 
 
 func _valid_operations(value):
-	if not value is Array or value.size() > 11:
+	if not value is Array or value.size() > 16:
 		return false
+	var all_ops: Dictionary = Campaigns.operations()
 	var seen = []
 	for id in value:
-		if not Campaigns.is_story(id) or id in seen:
+		if not all_ops.has(id) or id in seen:
 			return false
 		seen.append(id)
 	return true
 
 
 func record_operation(id, path = PATH):
-	if not Campaigns.is_story(id):
+	if not Campaigns.operations().has(id):
 		error = "Unknown campaign operation."
 		return false
 	return _record(id, false, path)

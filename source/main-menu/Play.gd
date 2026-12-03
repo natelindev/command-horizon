@@ -9,6 +9,20 @@ const Factions = preload("res://source/match/FactionCatalog.gd")
 const LoadingScene = preload("res://source/main-menu/Loading.tscn")
 const Lore = preload("res://source/lore/WorldLore.gd")
 const Difficulty = preload("res://source/match/players/skirmish-ai/SkirmishDifficulty.gd")
+const ScenarioDocument = preload("res://source/scenario/ScenarioDocument.gd")
+
+const HANDICAP_VALUES = [0.75, 1.0, 1.25, 1.5]
+const HANDICAP_LABELS = ["75%", "100%", "125%", "150%"]
+const PERSONALITY_LABELS = ["Bulwark", "Blitzkrieg", "Sky Marshal", "Spec-Ops"]
+const CONTROLLER_LABELS = ["Human", "Easy AI", "Normal AI", "Hard AI", "Brutal AI"]
+const TEAM_LABELS = ["FFA", "Team 1", "Team 2", "Team 3", "Team 4"]
+const VICTORY_MODES = ["annihilation", "relay_domination"]
+const LAST_STAND_RING_MAPS = [
+	"res://source/match/maps/battlefields/HighlandCrownMap.tscn",
+	"res://source/match/maps/battlefields/CinderRingMap.tscn",
+	"res://source/match/maps/battlefields/FrostboundCrownMap.tscn",
+]
+
 # Skirmish roster; the first entry is the default for a fresh setup.
 const MAPS = [
 	[
@@ -138,6 +152,7 @@ const MAPS = [
 		"224 × 224"
 	],
 ]
+
 # Old numeric preferences used this order. Resolve them before selecting a new index.
 const LEGACY_MAP_NAMES = [
 	"DesertFrontier",
@@ -181,10 +196,12 @@ const FACTION_DESCRIPTIONS = [
 	Lore.FACTIONS.frontier.short,
 	"Bastion, Helix or Frontier, chosen when the battle starts.",
 ]
+
 var preferences_path = "user://skirmish.cfg"
 var _backdrop = null
 var _header = {}
 var _map_paths = []
+var _workshop_docs: Dictionary = {}
 var _map_list = null
 var _preview = null
 var _map_details = null
@@ -192,6 +209,8 @@ var _player_faction = null
 var _enemy_faction = null
 var _difficulty = null
 var _start_mode = null
+var _victory_mode = null
+var _battle_mode = null
 var _start_button = null
 var _brief_label = null
 var _cards = []
@@ -200,6 +219,10 @@ var _body_grid: HBoxContainer
 var _game_mode
 var _mode_label
 var _slots = []
+var _slot_list: VBoxContainer = null
+var _slot_widgets: Array = []
+var _add_slot_btn: Button = null
+var _remove_slot_btn: Button = null
 var _faction_tiles = []
 var _panel_boxes = []
 
@@ -209,6 +232,8 @@ func _ready():
 	_build_ui()
 	_load_preferences()
 	_on_map_list_item_selected(_map_list.selected)
+	if _game_mode.selected > 0:
+		_apply_teams(_game_mode.selected)
 	_update_faction(0, _player_faction.selected)
 	_update_faction(1, _enemy_faction.selected)
 	_update_summary()
@@ -227,11 +252,11 @@ func _build_ui():
 	for edge in ["left", "right"]:
 		margin.add_theme_constant_override("margin_" + edge, 20)
 	for edge in ["top", "bottom"]:
-		margin.add_theme_constant_override("margin_" + edge, 10)
+		margin.add_theme_constant_override("margin_" + edge, 8)
 	add_child(margin)
 
 	var page = VBoxContainer.new()
-	page.add_theme_constant_override("separation", 8)
+	page.add_theme_constant_override("separation", 6)
 	margin.add_child(page)
 
 	_header = MenuChrome.screen_header(page, tr("SKIRMISH"), "")
@@ -244,8 +269,8 @@ func _build_ui():
 	page.add_child(_body_grid)
 
 	var map_column = _panel(_body_grid)
-	map_column.get_parent().size_flags_stretch_ratio = 1.25
-	map_column.get_parent().custom_minimum_size.x = 300
+	map_column.get_parent().size_flags_stretch_ratio = 1.05
+	map_column.get_parent().custom_minimum_size.x = 290
 	MenuChrome.nameplate_heading(map_column, tr("Battlefield"))
 
 	var map_row = HBoxContainer.new()
@@ -288,14 +313,33 @@ func _build_ui():
 
 	var right = VBoxContainer.new()
 	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	right.size_flags_stretch_ratio = 1.05
-	right.add_theme_constant_override("separation", 6)
+	right.size_flags_stretch_ratio = 1.25
+	right.add_theme_constant_override("separation", 5)
 	_body_grid.add_child(right)
 
 	var commanders = _panel(right)
-	MenuChrome.nameplate_heading(commanders, tr("Commanders"))
+	var cmd_head = HBoxContainer.new()
+	cmd_head.add_theme_constant_override("separation", 6)
+	commanders.add_child(cmd_head)
+	var cmd_title = MenuChrome.nameplate_heading(cmd_head, tr("Commanders"))
+	cmd_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_add_slot_btn = Button.new()
+	_add_slot_btn.name = "AddSlotButton"
+	_add_slot_btn.text = tr("+ Slot")
+	_add_slot_btn.custom_minimum_size = Vector2(64, 24)
+	_add_slot_btn.add_theme_font_size_override("font_size", 11)
+	_add_slot_btn.pressed.connect(_on_add_slot_pressed)
+	cmd_head.add_child(_add_slot_btn)
+	_remove_slot_btn = Button.new()
+	_remove_slot_btn.name = "RemoveSlotButton"
+	_remove_slot_btn.text = tr("- Slot")
+	_remove_slot_btn.custom_minimum_size = Vector2(64, 24)
+	_remove_slot_btn.add_theme_font_size_override("font_size", 11)
+	_remove_slot_btn.pressed.connect(_on_remove_slot_pressed)
+	cmd_head.add_child(_remove_slot_btn)
+
 	var strip_row = HBoxContainer.new()
-	strip_row.add_theme_constant_override("separation", 5)
+	strip_row.add_theme_constant_override("separation", 4)
 	commanders.add_child(strip_row)
 	for i in range(4):
 		var tile = _make_commander_tile(i)
@@ -308,27 +352,45 @@ func _build_ui():
 	_player_faction = _faction_card(factions_row, "Your faction", 0)
 	_enemy_faction = _faction_card(factions_row, "AI factions", 1)
 
+	_slot_list = VBoxContainer.new()
+	_slot_list.name = "SlotList"
+	_slot_list.add_theme_constant_override("separation", 3)
+	commanders.add_child(_slot_list)
+
 	var rules = _panel(right)
 	var grid = GridContainer.new()
-	grid.columns = 2
+	grid.columns = 4
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 4)
 	rules.add_child(grid)
-	_label(grid, "AI difficulty", 12, ArtTheme.MUTED)
+	_label(grid, "AI difficulty", 11, ArtTheme.MUTED)
 	_difficulty = _option(grid, "Difficulty", Difficulty.NAMES)
-	_label(grid, "Starting forces", 12, ArtTheme.MUTED)
+	_label(grid, "Starting forces", 11, ArtTheme.MUTED)
 	_start_mode = _option(
-		grid, "StartMode", ["Standard — build your base", "Advanced — armor and technology"]
+		grid, "StartMode", ["Standard — base", "Advanced — armor"]
 	)
-	_difficulty.item_selected.connect(func(_index): _update_summary())
+	_difficulty.item_selected.connect(_on_global_difficulty_selected)
 	_start_mode.item_selected.connect(func(_index): _update_summary())
-	_mode_label = _label(grid, "Game mode", 12, ArtTheme.MUTED)
+
+	_label(grid, "Victory mode", 11, ArtTheme.MUTED)
+	_victory_mode = _option(
+		grid, "VictoryMode", ["Standard · Annihilation", "Relay Domination · 500 pts"]
+	)
+	_victory_mode.item_selected.connect(func(_index): _update_summary())
+
+	_mode_label = _label(grid, "Teams preset", 11, ArtTheme.MUTED)
 	_game_mode = _option(grid, "GameMode", ["Free-for-all", "Teams · 2 vs 2", "Teams · 1 vs 3"])
 	_game_mode.item_selected.connect(_apply_teams)
 
+	_label(grid, "Battle mode", 11, ArtTheme.MUTED)
+	_battle_mode = _option(
+		grid, "BattleMode", ["Skirmish", "Last Stand (Solo)", "Last Stand (2P Co-op)"]
+	)
+	_battle_mode.item_selected.connect(_on_battle_mode_selected)
+
 	var brief_socket = PanelContainer.new()
 	brief_socket.theme_type_variation = "HudSocket"
-	brief_socket.add_theme_stylebox_override("panel", ArtTheme.socket(8, 4))
+	brief_socket.add_theme_stylebox_override("panel", ArtTheme.socket(8, 3))
 	rules.add_child(brief_socket)
 	_brief_label = _label(brief_socket, "", 11, ArtTheme.MUTED)
 	_brief_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -339,8 +401,8 @@ func _build_ui():
 	footer.add_theme_constant_override("separation", 14)
 	page.add_child(footer)
 	var back = Button.new()
-	back.text = "Back"
-	back.custom_minimum_size = Vector2(110, 36)
+	back.text = tr("Back")
+	back.custom_minimum_size = Vector2(110, 34)
 	back.pressed.connect(_on_back_button_pressed)
 	footer.add_child(back)
 	var space = Control.new()
@@ -348,9 +410,9 @@ func _build_ui():
 	footer.add_child(space)
 	_start_button = Button.new()
 	_start_button.name = "StartButton"
-	_start_button.text = "START BATTLE  →"
+	_start_button.text = tr("START BATTLE  →")
 	_start_button.theme_type_variation = "BattlePrimaryButton"
-	_start_button.custom_minimum_size = Vector2(210, 38)
+	_start_button.custom_minimum_size = Vector2(210, 36)
 	_start_button.pressed.connect(_on_start_button_pressed)
 	footer.add_child(_start_button)
 	MenuChrome.animate_entrance(_body_grid, 8.0, 0.2)
@@ -360,7 +422,7 @@ func _make_commander_tile(index: int) -> Button:
 	var btn = Button.new()
 	btn.toggle_mode = true
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.custom_minimum_size = Vector2(0, 36)
+	btn.custom_minimum_size = Vector2(0, 32)
 	btn.theme_type_variation = "BattleCardButton"
 	var hbox = HBoxContainer.new()
 	hbox.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -370,7 +432,7 @@ func _make_commander_tile(index: int) -> Button:
 	hbox.add_theme_constant_override("separation", 5)
 	btn.add_child(hbox)
 	var tex = TextureRect.new()
-	tex.custom_minimum_size = Vector2(26, 26)
+	tex.custom_minimum_size = Vector2(22, 22)
 	tex.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	tex.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	tex.size_flags_vertical = Control.SIZE_SHRINK_CENTER
@@ -383,7 +445,7 @@ func _make_commander_tile(index: int) -> Button:
 	var lbl = Label.new()
 	lbl.text = tr(["Bastion", "Helix", "Frontier", "Random"][index])
 	lbl.add_theme_font_override("font", ArtTheme.display_font())
-	lbl.add_theme_font_size_override("font_size", 13)
+	lbl.add_theme_font_size_override("font_size", 12)
 	lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	lbl.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
 	lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
@@ -401,8 +463,8 @@ func _step_button(parent: Control, glyph: String, a11y_name: String, callback: C
 	var btn = Button.new()
 	btn.text = glyph
 	btn.accessibility_name = tr(a11y_name)
-	btn.custom_minimum_size = Vector2(32, 30)
-	btn.add_theme_font_size_override("font_size", 16)
+	btn.custom_minimum_size = Vector2(30, 28)
+	btn.add_theme_font_size_override("font_size", 15)
 	btn.pressed.connect(callback)
 	parent.add_child(btn)
 	return btn
@@ -421,7 +483,7 @@ func _panel(parent):
 	var panel = PanelContainer.new()
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.theme_type_variation = "HudPanel"
-	panel.add_theme_stylebox_override("panel", ArtTheme.panel(10))
+	panel.add_theme_stylebox_override("panel", ArtTheme.panel(8))
 	parent.add_child(panel)
 	_panel_boxes.append(panel)
 	var box = VBoxContainer.new()
@@ -430,7 +492,7 @@ func _panel(parent):
 	return box
 
 
-func _label(parent, value, font_size, color_value = Color("f1eee4")):
+func _label(parent, value, font_size, color_value = Color("f1eee4")) -> Label:
 	var label = Label.new()
 	label.text = tr(value)
 	label.add_theme_font_size_override("font_size", font_size)
@@ -439,14 +501,14 @@ func _label(parent, value, font_size, color_value = Color("f1eee4")):
 	return label
 
 
-func _option(parent, node_name, items):
+func _option(parent, node_name, items, min_width := 110, height := 26, font_size := 12) -> OptionButton:
 	var choice = OptionButton.new()
 	choice.name = node_name
 	choice.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	choice.custom_minimum_size = Vector2(132, 28)
+	choice.custom_minimum_size = Vector2(min_width, height)
 	choice.fit_to_longest_item = false
 	choice.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	choice.add_theme_font_size_override("font_size", 13)
+	choice.add_theme_font_size_override("font_size", font_size)
 	for item in items:
 		choice.add_item(tr(item))
 	parent.add_child(choice)
@@ -456,7 +518,7 @@ func _option(parent, node_name, items):
 func _faction_card(parent, heading, index):
 	var row = HBoxContainer.new()
 	row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 6)
 	parent.add_child(row)
 
 	var portrait_frame = PanelContainer.new()
@@ -467,7 +529,7 @@ func _faction_card(parent, heading, index):
 	var portrait = TextureRect.new()
 	portrait.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	portrait.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	portrait.custom_minimum_size = Vector2(34, 34)
+	portrait.custom_minimum_size = Vector2(30, 30)
 	portrait_frame.add_child(portrait)
 
 	var details = VBoxContainer.new()
@@ -476,7 +538,7 @@ func _faction_card(parent, heading, index):
 	row.add_child(details)
 
 	var top_line = HBoxContainer.new()
-	top_line.add_theme_constant_override("separation", 6)
+	top_line.add_theme_constant_override("separation", 5)
 	details.add_child(top_line)
 	var head = _label(top_line, tr(heading), 11, ArtTheme.MUTED)
 	head.add_theme_font_override("font", ArtTheme.heading_font())
@@ -484,13 +546,16 @@ func _faction_card(parent, heading, index):
 	var unit_badge = TextureRect.new()
 	unit_badge.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	unit_badge.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	unit_badge.custom_minimum_size = Vector2(18, 18)
+	unit_badge.custom_minimum_size = Vector2(16, 16)
 	top_line.add_child(unit_badge)
 
 	var choice = _option(
 		details,
 		"PlayerFaction" if index == 0 else "EnemyFaction",
-		["Bastion", "Helix", "Frontier", "Random"]
+		["Bastion", "Helix", "Frontier", "Random"],
+		100,
+		24,
+		12
 	)
 	var summary = _label(details, "", 10, ArtTheme.MUTED)
 	summary.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -504,12 +569,17 @@ func _faction_card(parent, heading, index):
 
 func _update_faction(index, selected):
 	var faction_id = Factions.IDS[selected] if selected < Factions.IDS.size() else ""
+	var slot_faction = faction_id if not faction_id.is_empty() else "random"
 	if index == 0:
+		if not _slots.is_empty():
+			_slots[0].faction = slot_faction
+			if _slot_widgets.size() > 0:
+				_slot_widgets[0].faction.select(selected)
 		ArtTheme.Console.use_faction(faction_id if not faction_id.is_empty() else "bastion")
 		theme = ArtTheme.create()
 		for p in _panel_boxes:
 			if is_instance_valid(p):
-				p.add_theme_stylebox_override("panel", ArtTheme.panel(10))
+				p.add_theme_stylebox_override("panel", ArtTheme.panel(8))
 		if _backdrop != null:
 			_backdrop.set_accent(ArtTheme.accent())
 		MenuChrome.sync_header_accent(_header, ArtTheme.accent())
@@ -519,6 +589,11 @@ func _update_faction(index, selected):
 			tile.theme_type_variation = (
 				"BattlePrimaryButton" if i == selected else "BattleCardButton"
 			)
+	else:
+		for si in range(1, _slots.size()):
+			_slots[si].faction = slot_faction
+			if si < _slot_widgets.size():
+				_slot_widgets[si].faction.select(selected)
 	_cards[index].choice.tooltip_text = (
 		tr(FACTION_DESCRIPTIONS[selected])
 		+ ("\n\n" + tr(Factions.TECH_SUMMARY[faction_id]) if not faction_id.is_empty() else "")
@@ -534,7 +609,38 @@ func _update_faction(index, selected):
 		_cards[index].unit.visible = false
 
 
+func _on_global_difficulty_selected(selected: int):
+	for si in range(1, _slots.size()):
+		if int(_slots[si].get("controller", 1)) > 0:
+			_slots[si].controller = selected + 1
+			if si < _slot_widgets.size():
+				_slot_widgets[si].controller.select(selected + 1)
+	_update_summary()
+
+
+func _on_battle_mode_selected(index: int) -> void:
+	if index in [1, 2] and _map_list != null and _map_list.selected >= 0 and _map_list.selected < _map_paths.size():
+		if _map_paths[_map_list.selected] not in LAST_STAND_RING_MAPS:
+			var ring_idx: int = _map_paths.find(LAST_STAND_RING_MAPS[0])
+			if ring_idx >= 0:
+				_map_list.select(ring_idx)
+				_on_map_list_item_selected(ring_idx)
+	_update_summary()
+
+
 func _update_summary():
+	var ls_mode: int = _battle_mode.selected if _battle_mode != null else 0
+	if ls_mode in [1, 2]:
+		var ls_desc: String = (
+			"Last Stand (Solo): 90s Day/Night cycles, 10 siege waves, Wave 10 double-Behemoth, solo high-score."
+			if ls_mode == 1
+			else "Last Stand (2P Co-op): Defend the Central Signal Tower together (tactical pause disabled)."
+		)
+		_start_button.tooltip_text = tr(ls_desc)
+		_start_button.disabled = not _can_start_match()
+		if _brief_label != null:
+			_brief_label.text = tr(ls_desc)
+		return
 	var opening = (
 		"HQ, 4 engineers, 2 infantry · 60 M / 12 E"
 		if _start_mode.selected == 0
@@ -542,14 +648,24 @@ func _update_summary():
 	)
 	_start_mode.tooltip_text = tr(opening)
 	_start_mode.accessibility_description = _start_mode.tooltip_text
-	_start_button.tooltip_text = tr(
-		"Win by destroying the enemy HQ and preventing a rebuild for 60 seconds."
+	var is_relay: bool = _victory_mode != null and _victory_mode.selected == 1
+	var win_desc: String = (
+		"Relay Domination: 500 strategic points. Control majority of Relays & Refineries to drain enemy points."
+		if is_relay
+		else "Win by destroying the enemy HQ and preventing a rebuild for 60 seconds."
 	)
+	_start_button.tooltip_text = tr(win_desc)
+	_start_button.disabled = not _can_start_match()
 	_difficulty.tooltip_text = tr(Difficulty.DESCRIPTIONS[_difficulty.selected])
 	_difficulty.accessibility_description = _difficulty.tooltip_text
 	if _brief_label != null:
 		_brief_label.text = (
-			"%s\n%s" % [tr(opening), tr(Difficulty.DESCRIPTIONS[_difficulty.selected])]
+			"%s · %s\n%s"
+			% [
+				tr(opening),
+				tr("Relay Domination (500 pts)") if is_relay else tr("Standard Annihilation"),
+				tr(Difficulty.DESCRIPTIONS[_difficulty.selected]),
+			]
 		)
 
 
@@ -559,6 +675,7 @@ func _scan_workshop_maps() -> Array:
 	var dir := DirAccess.open(dir_path)
 	if dir == null:
 		return found
+	var doc_codec = ScenarioDocument.new()
 	dir.list_dir_begin()
 	var file_name := dir.get_next()
 	while not file_name.is_empty():
@@ -568,11 +685,13 @@ func _scan_workshop_maps() -> Array:
 			var json := JSON.new()
 			if json.parse(text) == OK and json.data is Dictionary and not json.data.is_empty():
 				var parsed: Dictionary = json.data
-				found.append({"path": full, "data": parsed})
-				if _map_list != null and full not in _map_paths:
-					var title := str(parsed.get("title", parsed.get("name", file_name.get_basename())))
-					_map_paths.append(full)
-					_map_list.add_item(title + " · Workshop")
+				if doc_codec.validate(parsed):
+					found.append({"path": full, "data": parsed})
+					_workshop_docs[full] = parsed
+					if _map_list != null and full not in _map_paths:
+						var title := str(parsed.get("title", parsed.get("name", file_name.get_basename())))
+						_map_paths.append(full)
+						_map_list.add_item("%s · %s" % [title, tr("Workshop")])
 		file_name = dir.get_next()
 	dir.list_dir_end()
 	return found
@@ -592,10 +711,26 @@ func _can_start_match() -> bool:
 	return (distinct_teams.size() + ffa_count) >= 2
 
 
+func _max_map_players() -> int:
+	if _map_list == null or _map_list.selected < 0 or _map_list.selected >= _map_paths.size():
+		return 2
+	var path: String = _map_paths[_map_list.selected]
+	if Constants.Match.MAPS.has(path):
+		return int(Constants.Match.MAPS[path].players)
+	if _workshop_docs.has(path):
+		var spawns = _workshop_docs[path].get("spawns", [])
+		if spawns is Array and spawns.size() >= 2:
+			return mini(4, spawns.size())
+	return 2
+
+
 func _on_map_list_item_selected(index):
-	if index < MAPS.size():
-		_preview.set_map(MAPS[index][0])
-		var players: int = Constants.Match.MAPS[MAPS[index][0]].players
+	if index < 0 or index >= _map_paths.size():
+		return
+	var path: String = _map_paths[index]
+	if index < MAPS.size() and Constants.Match.MAPS.has(path):
+		_preview.set_map(path)
+		var players: int = Constants.Match.MAPS[path].players
 		_rebuild_slots(players)
 		var player_summary := tr("2 players · Head-to-head")
 		if players == 3:
@@ -604,24 +739,61 @@ func _on_map_list_item_selected(index):
 			player_summary = tr("4 players · Free-for-all or teams")
 		_map_details.text = tr(MAPS[index][2]) + "\n" + MAPS[index][3] + " · " + player_summary
 	else:
-		_rebuild_slots(2)
-		_map_details.text = tr("Workshop Scenario") + " · " + _map_paths[index].get_file()
+		var doc: Dictionary = _workshop_docs.get(path, {})
+		var spawns = doc.get("spawns", [])
+		var count: int = clampi(spawns.size(), 2, 4) if spawns is Array else 2
+		_rebuild_slots(count)
+		_map_details.text = tr("Workshop Scenario") + " · " + path.get_file()
 	_sync_preview_slots()
 
 
-func _rebuild_slots(count):
-	if _slots.size() != count:
-		_slots.clear()
-		for index in count:
-			_slots.append(
-				{
-					"location": index,
-					"team": -1,
-					"faction": "bastion" if index == 0 else "random",
-					"handicap": 1.0,
-					"personality": "balanced",
-				}
-			)
+func _on_add_slot_pressed():
+	var max_p := _max_map_players()
+	if _slots.size() >= mini(4, max_p):
+		return
+	_rebuild_slots(_slots.size() + 1)
+
+
+func _on_remove_slot_pressed():
+	if _slots.size() <= 2:
+		return
+	_rebuild_slots(_slots.size() - 1)
+
+
+func _default_slot(index: int) -> Dictionary:
+	var f_idx: int = 0 if index == 0 else (_enemy_faction.selected if _enemy_faction != null else 3)
+	var f_id: String = Factions.IDS[f_idx] if f_idx < Factions.IDS.size() else "random"
+	var diff_idx: int = _difficulty.selected if _difficulty != null else 1
+	var p_idx: int = (index - 1) % Difficulty.PERSONALITIES.size() if index > 0 else 0
+	return {
+		"location": index,
+		"controller": 0 if index == 0 else diff_idx + 1,
+		"team": -1,
+		"faction": f_id,
+		"handicap": 1.0,
+		"personality": Difficulty.PERSONALITIES[p_idx],
+		"color": Constants.Player.COLORS[index % Constants.Player.COLORS.size()],
+	}
+
+
+func _rebuild_slots(count: int):
+	count = clampi(count, 2, 4)
+	if _slots.size() > count:
+		_slots = _slots.slice(0, count)
+	while _slots.size() < count:
+		_slots.append(_default_slot(_slots.size()))
+	# Normalize locations to 0..count-1 without duplicates
+	var used := {}
+	for i in _slots.size():
+		var loc := int(_slots[i].get("location", i))
+		if loc < 0 or loc >= count or used.has(loc):
+			for cand in count:
+				if not used.has(cand):
+					loc = cand
+					break
+		_slots[i].location = loc
+		used[loc] = true
+
 	var modes := ["Free-for-all"]
 	if count == 3:
 		modes = ["Free-for-all", "Teams · 1 vs 2"]
@@ -634,7 +806,152 @@ func _rebuild_slots(count):
 	_game_mode.visible = count >= 3
 	_mode_label.visible = count >= 3
 	_game_mode.select(clampi(previous, 0, modes.size() - 1) if count >= 3 else 0)
+	_rebuild_slot_rows()
+	_update_slot_buttons()
 	_sync_preview_slots()
+	if _start_button != null:
+		_start_button.disabled = not _can_start_match()
+
+
+func _update_slot_buttons():
+	var max_p := mini(4, _max_map_players())
+	if _add_slot_btn != null:
+		_add_slot_btn.disabled = _slots.size() >= max_p
+		_add_slot_btn.tooltip_text = tr("Add player slot (map max: %d)") % max_p
+	if _remove_slot_btn != null:
+		_remove_slot_btn.disabled = _slots.size() <= 2
+
+
+func _rebuild_slot_rows():
+	if _slot_list == null:
+		return
+	for child in _slot_list.get_children():
+		child.queue_free()
+	_slot_widgets.clear()
+	for idx in _slots.size():
+		var slot: Dictionary = _slots[idx]
+		var row := HBoxContainer.new()
+		row.name = "SlotRow_%d" % idx
+		row.add_theme_constant_override("separation", 4)
+		_slot_list.add_child(row)
+
+		var tag: Label = _label(row, "P%d" % (idx + 1), 11, ArtTheme.MUTED)
+		tag.custom_minimum_size = Vector2(20, 0)
+
+		var color_btn := Button.new()
+		color_btn.name = "SlotColor_%d" % idx
+		color_btn.custom_minimum_size = Vector2(22, 22)
+		color_btn.tooltip_text = tr("Cycle player color")
+		_apply_color_swatch(color_btn, slot.get("color", Constants.Player.COLORS[idx % 4]))
+		color_btn.pressed.connect(func(): _cycle_slot_color(idx))
+		row.add_child(color_btn)
+
+		var ctrl_opt: OptionButton = _option(row, "SlotController_%d" % idx, CONTROLLER_LABELS, 82, 24, 11)
+		ctrl_opt.select(clampi(int(slot.get("controller", 0 if idx == 0 else 2)), 0, 4))
+		ctrl_opt.item_selected.connect(func(sel): _on_slot_controller_changed(idx, sel))
+
+		var fac_opt: OptionButton = _option(
+			row, "SlotFaction_%d" % idx, ["Bastion", "Helix", "Frontier", "Random"], 74, 24, 11
+		)
+		var f_id: String = str(slot.get("faction", "bastion"))
+		var f_idx: int = (Factions.IDS + ["random"]).find(f_id)
+		fac_opt.select(clampi(f_idx if f_idx >= 0 else 3, 0, 3))
+		fac_opt.item_selected.connect(func(sel): _on_slot_faction_changed(idx, sel))
+
+		var pers_opt: OptionButton = _option(row, "SlotPersonality_%d" % idx, PERSONALITY_LABELS, 84, 24, 11)
+		var p_idx: int = Difficulty.PERSONALITIES.find(str(slot.get("personality", "bulwark")))
+		pers_opt.select(clampi(p_idx if p_idx >= 0 else 0, 0, 3))
+		pers_opt.disabled = int(slot.get("controller", 0)) == 0
+		pers_opt.item_selected.connect(
+			func(sel): _slots[idx].personality = Difficulty.PERSONALITIES[sel]
+		)
+
+		var team_opt: OptionButton = _option(row, "SlotTeam_%d" % idx, TEAM_LABELS, 62, 24, 11)
+		var t_val: int = int(slot.get("team", -1))
+		team_opt.select(0 if t_val < 0 else clampi(t_val + 1, 1, 4))
+		team_opt.item_selected.connect(func(sel): _on_slot_team_changed(idx, sel))
+
+		var hcap_opt: OptionButton = _option(row, "SlotHandicap_%d" % idx, HANDICAP_LABELS, 54, 24, 11)
+		var h_val: float = float(slot.get("handicap", 1.0))
+		var h_idx: int = 1
+		for hi in HANDICAP_VALUES.size():
+			if is_equal_approx(h_val, HANDICAP_VALUES[hi]):
+				h_idx = hi
+				break
+		hcap_opt.select(h_idx)
+		hcap_opt.item_selected.connect(func(sel): _slots[idx].handicap = HANDICAP_VALUES[sel])
+
+		_slot_widgets.append(
+			{
+				"color": color_btn,
+				"controller": ctrl_opt,
+				"faction": fac_opt,
+				"personality": pers_opt,
+				"team": team_opt,
+				"handicap": hcap_opt,
+			}
+		)
+
+
+func _apply_color_swatch(btn: Button, c: Color):
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = c
+	sb.set_corner_radius_all(3)
+	sb.set_border_width_all(1)
+	sb.border_color = Color("f1eee488")
+	btn.add_theme_stylebox_override("normal", sb)
+	btn.add_theme_stylebox_override("hover", sb)
+	btn.add_theme_stylebox_override("pressed", sb)
+
+
+func _cycle_slot_color(idx: int):
+	if idx < 0 or idx >= _slots.size():
+		return
+	var cur: Color = _slots[idx].get("color", Constants.Player.COLORS[0])
+	var ci := Constants.Player.COLORS.find(cur)
+	var next_c: Color = Constants.Player.COLORS[(ci + 1) % Constants.Player.COLORS.size()]
+	_slots[idx].color = next_c
+	if idx < _slot_widgets.size():
+		_apply_color_swatch(_slot_widgets[idx].color, next_c)
+	_sync_preview_slots()
+
+
+func _on_slot_controller_changed(idx: int, sel: int):
+	if idx < 0 or idx >= _slots.size():
+		return
+	# Match.gd permits at most 1 Human player; reassign prior Human slot if needed.
+	if sel == 0:
+		for other in _slots.size():
+			if other != idx and int(_slots[other].get("controller", 1)) == 0:
+				_slots[other].controller = 2
+				if other < _slot_widgets.size():
+					_slot_widgets[other].controller.select(2)
+					_slot_widgets[other].personality.disabled = false
+	_slots[idx].controller = sel
+	if idx < _slot_widgets.size():
+		_slot_widgets[idx].personality.disabled = sel == 0
+	_sync_preview_slots()
+
+
+func _on_slot_faction_changed(idx: int, sel: int):
+	if idx < 0 or idx >= _slots.size():
+		return
+	_slots[idx].faction = Factions.IDS[sel] if sel < Factions.IDS.size() else "random"
+	if idx == 0 and _player_faction != null:
+		_player_faction.select(sel)
+		_update_faction(0, sel)
+	elif idx == 1 and _enemy_faction != null:
+		_enemy_faction.select(sel)
+		_update_faction(1, sel)
+
+
+func _on_slot_team_changed(idx: int, sel: int):
+	if idx < 0 or idx >= _slots.size():
+		return
+	_slots[idx].team = -1 if sel == 0 else sel - 1
+	_sync_preview_slots()
+	if _start_button != null:
+		_start_button.disabled = not _can_start_match()
 
 
 func _select_start(index, selected):
@@ -653,7 +970,14 @@ func _on_preview_start_selected(start_index):
 
 
 func _apply_teams(_mode):
+	for idx in _slots.size():
+		var t: int = _team_for_slot(idx)
+		_slots[idx].team = t
+		if idx < _slot_widgets.size():
+			_slot_widgets[idx].team.select(0 if t < 0 else clampi(t + 1, 1, 4))
 	_sync_preview_slots()
+	if _start_button != null:
+		_start_button.disabled = not _can_start_match()
 
 
 func _sync_preview_slots():
@@ -662,22 +986,23 @@ func _sync_preview_slots():
 	var assignments = []
 	for slot_index in _slots.size():
 		var slot = _slots[slot_index]
-		var caption = tr("You") if slot_index == 0 else tr("AI %d") % slot_index
-		if _game_mode.selected > 0:
-			caption += " · " + tr("Team %d") % (_team_for_slot(slot_index) + 1)
+		var is_human: bool = int(slot.get("controller", 0 if slot_index == 0 else 2)) == 0
+		var caption = tr("You") if is_human else tr("AI %d") % slot_index
+		var t: int = int(slot.get("team", -1))
+		if t >= 0:
+			caption += " · " + tr("Team %d") % (t + 1)
 		assignments.append(
 			{
 				"slot": slot_index,
 				"location": slot.location,
 				"name": caption,
-				"color":
-				[Color("e2c180"), Color("dd8d81"), Color("88bad4"), Color("b5a1d4")][slot_index % 4]
+				"color": slot.get("color", Constants.Player.COLORS[slot_index % 4]),
 			}
 		)
 	_preview.set_slot_assignments(assignments)
 
 
-func _team_for_slot(index):
+func _team_for_slot(index) -> int:
 	if _game_mode.selected == 0:
 		return -1
 	if _slots.size() == 3:
@@ -685,34 +1010,41 @@ func _team_for_slot(index):
 	return index / 2 if _game_mode.selected == 1 else mini(index, 1)
 
 
-func _create_match_settings():
-	_rebuild_slots(Constants.Match.MAPS[_get_selected_map_path()].players)
+func _create_match_settings() -> MatchSettings:
+	var selected_path: String = _get_selected_map_path()
+	var is_workshop: bool = selected_path.ends_with(".rtsmap")
 	var result = MatchSettings.new()
 	result.skirmish = true
 	result.advanced_start = _start_mode.selected == 1
-	result.map_path = _get_selected_map_path()
+	result.victory_mode = VICTORY_MODES[_victory_mode.selected if _victory_mode != null else 0]
 	result.match_seed = randi() & 0x7fffffff
-	# New matches use the standard rules, regardless of retired setup preferences.
+	if is_workshop:
+		result.map_path = ScenarioDocument.MAP
+		result.scenario = _workshop_docs.get(selected_path, {})
+	else:
+		result.map_path = selected_path
 	var rng = RandomNumberGenerator.new()
 	rng.seed = result.match_seed
-	for index in range(Constants.Match.MAPS[result.map_path].players):
+	for index in _slots.size():
+		var slot: Dictionary = _slots[index]
 		var player = PlayerSettings.new()
+		var ctrl: int = int(slot.get("controller", 0 if index == 0 else 2))
 		player.controller = (
-			Constants.PlayerType.HUMAN if index == 0 else Constants.PlayerType.SIMPLE_CLAIRVOYANT_AI
+			Constants.PlayerType.HUMAN if ctrl == 0 else Constants.PlayerType.SIMPLE_CLAIRVOYANT_AI
 		)
-		var selected = _player_faction.selected if index == 0 else _enemy_faction.selected
-		player.faction = Factions.IDS[
-			rng.randi_range(0, Factions.IDS.size() - 1)
-			if selected == Factions.IDS.size()
-			else selected
-		]
-		player.color = Constants.Player.COLORS[index]
-		# The level belongs to the computer commander; the human keeps the default.
-		if index > 0:
-			player.difficulty = _difficulty.selected
+		var f_str: String = str(slot.get("faction", "bastion"))
+		if f_str == "random" or f_str not in Factions.IDS:
+			player.faction = Factions.IDS[rng.randi_range(0, Factions.IDS.size() - 1)]
+		else:
+			player.faction = f_str
+		player.color = slot.get("color", Constants.Player.COLORS[index % Constants.Player.COLORS.size()])
+		if ctrl > 0:
+			player.difficulty = clampi(ctrl - 1, Difficulty.EASY, Difficulty.BRUTAL)
+			player.personality = str(slot.get("personality", "bulwark"))
+		player.handicap = clampf(float(slot.get("handicap", 1.0)), 0.75, 1.5)
 		player.spawn_index_offset = 0
-		player.spawn_index = _slots[index].location
-		player.team = _team_for_slot(index)
+		player.spawn_index = int(slot.get("location", index))
+		player.team = int(slot.get("team", -1))
 		result.players.append(player)
 	return result
 
@@ -727,9 +1059,40 @@ func _on_start_button_pressed():
 	_starting = true
 	_start_button.disabled = true
 	_save_preferences()
+	var ls_mode: int = _battle_mode.selected if _battle_mode != null else 0
+	if ls_mode in [1, 2]:
+		var selected_path: String = _get_selected_map_path()
+		var ring_map: String = (
+			selected_path if selected_path in LAST_STAND_RING_MAPS else LAST_STAND_RING_MAPS[0]
+		)
+		var p_fac: String = str(_slots[0].get("faction", "bastion")) if not _slots.is_empty() else "bastion"
+		if p_fac == "random" or p_fac not in Factions.IDS:
+			p_fac = "bastion"
+		var e_fac: String = str(_slots[1].get("faction", "frontier")) if _slots.size() > 1 else "frontier"
+		if e_fac == "random" or e_fac not in Factions.IDS:
+			e_fac = "frontier"
+		var ls_cls = load("res://source/match/modes/LastStand.gd")
+		var opts: Dictionary = {
+			"faction": p_fac,
+			"coop_faction": "helix" if p_fac != "helix" else "bastion",
+			"enemy_faction": e_fac,
+		}
+		var tree := get_tree()
+		var game = (
+			ls_cls.launch_solo(tree, ring_map, opts)
+			if ls_mode == 1
+			else ls_cls.launch_coop(tree, ring_map, opts)
+		)
+		if game != null:
+			queue_free()
+		else:
+			_starting = false
+			_start_button.disabled = false
+		return
+	var settings: MatchSettings = _create_match_settings()
 	var loading = LoadingScene.instantiate()
-	loading.match_settings = _create_match_settings()
-	loading.map_path = _get_selected_map_path()
+	loading.match_settings = settings
+	loading.map_path = settings.map_path
 	get_parent().add_child(loading)
 	get_tree().current_scene = loading
 	queue_free()
@@ -744,6 +1107,7 @@ func _save_preferences():
 		["difficulty", _difficulty],
 		["start", _start_mode],
 		["mode", _game_mode],
+		["victory", _victory_mode],
 	]:
 		if pair[1] == null:
 			continue
@@ -767,6 +1131,7 @@ func _load_preferences():
 		["difficulty", _difficulty, 1],
 		["start", _start_mode, 0],
 		["mode", _game_mode, 0],
+		["victory", _victory_mode, 0],
 	]:
 		if pair[1] == null:
 			continue
@@ -788,8 +1153,12 @@ func _load_preferences():
 				value = 0 if pair[0] == "player" else Factions.IDS.size()
 		if pair[0] == "mode" and int(value) not in [0, 1, 2]:
 			value = 0
+		if pair[0] == "victory" and int(value) not in [0, 1]:
+			value = 0
 		pair[1].select(clampi(int(value), 0, pair[1].item_count - 1))
 	_on_map_list_item_selected(_map_list.selected)
+	if _game_mode.selected > 0:
+		_apply_teams(_game_mode.selected)
 	var locations = config.get_value("setup", "locations", [])
 	# Keep previously chosen map positions, but retire hidden per-player overrides.
 	if not config.has_section_key("setup", "locations"):

@@ -28,11 +28,21 @@ func _input(event):
 	_unhandled_input(event)
 
 
+func _is_coop_mode() -> bool:
+	var match_node = get_parent()
+	if match_node == null or not ("coop_mode" in match_node):
+		match_node = find_parent("Match")
+	return match_node != null and "coop_mode" in match_node and bool(match_node.get("coop_mode"))
+
+
 func _unhandled_input(event):
 	var focus = get_viewport().gui_get_focus_owner()
 	if event is InputEventKey and (focus is LineEdit or focus is TextEdit):
 		return
 	if event.is_action_pressed("pause_battle", false, true):
+		if _is_coop_mode():
+			get_viewport().set_input_as_handled()
+			return
 		_toggle_pause()
 		get_viewport().set_input_as_handled()
 		return
@@ -117,6 +127,8 @@ func _select_while_paused(screen_position):
 
 
 func _toggle_pause():
+	if _is_coop_mode():
+		return
 	# Never release a pause owned by the match menu or victory/defeat screen.
 	if get_tree().paused and not _pause_owned:
 		return
@@ -126,6 +138,9 @@ func _toggle_pause():
 
 
 func _refresh_shortcuts():
+	var coop := _is_coop_mode()
+	if is_instance_valid(_pause_button) and "disabled" in _pause_button:
+		_pause_button.disabled = coop
 	if (
 		is_instance_valid(_pause_button)
 		and "text" in _pause_button

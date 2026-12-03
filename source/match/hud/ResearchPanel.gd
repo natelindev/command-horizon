@@ -26,12 +26,13 @@ var _queue_rows = []
 func _ready():
 	if player == null and is_instance_valid(lab):
 		player = lab.player
-	add_theme_constant_override("separation", 6)
+	add_theme_constant_override("separation", 2)
 	size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_grid = GridContainer.new()
 	_grid.name = "ResearchChoices"
-	_grid.add_theme_constant_override("h_separation", 6)
-	_grid.add_theme_constant_override("v_separation", 6)
+	_grid.columns = 5
+	_grid.add_theme_constant_override("h_separation", 3)
+	_grid.add_theme_constant_override("v_separation", 2)
 	add_child(_grid)
 	_start = _tile("coordination")
 	_start.name = "ResearchCoordination"
@@ -48,44 +49,45 @@ func _ready():
 		_branches[branch] = {"button": button}
 	var footer = HBoxContainer.new()
 	footer.name = "ResearchState"
-	footer.add_theme_constant_override("separation", 8)
+	footer.add_theme_constant_override("separation", 5)
 	add_child(footer)
 	_active_row = HBoxContainer.new()
 	_active_row.name = "ActiveResearch"
 	_active_row.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_active_row.add_theme_constant_override("separation", 8)
+	_active_row.add_theme_constant_override("separation", 5)
 	_active_row.mouse_filter = Control.MOUSE_FILTER_PASS
 	footer.add_child(_active_row)
 	_active_icon = TextureRect.new()
 	_active_icon.name = "ActiveIcon"
 	_active_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	_active_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
-	_active_icon.custom_minimum_size = Vector2(32, 32)
+	_active_icon.custom_minimum_size = Vector2(24, 24)
 	_active_icon.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_active_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_active_row.add_child(_active_icon)
 	var details = VBoxContainer.new()
 	details.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	details.alignment = BoxContainer.ALIGNMENT_CENTER
-	details.add_theme_constant_override("separation", 1)
+	details.add_theme_constant_override("separation", 0)
 	details.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_active_row.add_child(details)
 	_active_title = Label.new()
 	_active_title.name = "ActiveTitle"
 	_active_title.add_theme_font_override("font", BattleTheme.display_font())
-	_active_title.add_theme_font_size_override("font_size", 13)
+	_active_title.add_theme_font_size_override("font_size", 10)
 	_active_title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_active_title.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	details.add_child(_active_title)
 	_status = Label.new()
 	_status.name = "ActiveStatus"
 	_status.add_theme_font_override("font", BattleTheme.numeral_font())
-	_status.add_theme_font_size_override("font_size", 11)
+	_status.add_theme_font_size_override("font_size", 9)
 	_status.add_theme_color_override("font_color", BattleTheme.MUTED)
+	_status.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	details.add_child(_status)
 	_progress = ProgressBar.new()
-	_progress.custom_minimum_size.y = 4
+	_progress.custom_minimum_size.y = 2
 	_progress.show_percentage = false
 	_progress.add_theme_stylebox_override("fill", BattleTheme.bar_fill(BattleTheme.accent()))
 	_progress.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -93,15 +95,15 @@ func _ready():
 	_cancel = Button.new()
 	_cancel.name = "CancelResearch"
 	_cancel.icon = BattleTheme.icon("stop")
-	_cancel.add_theme_constant_override("icon_max_width", 16)
-	_cancel.custom_minimum_size = Vector2(36, 36)
+	_cancel.add_theme_constant_override("icon_max_width", 12)
+	_cancel.custom_minimum_size = Vector2(24, 24)
 	_cancel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	_cancel.accessibility_name = tr("Cancel & refund")
 	_cancel.pressed.connect(_cancel_active)
 	_active_row.add_child(_cancel)
 	_queue_list = HBoxContainer.new()
 	_queue_list.name = "ResearchQueue"
-	_queue_list.add_theme_constant_override("separation", 4)
+	_queue_list.add_theme_constant_override("separation", 2)
 	footer.add_child(_queue_list)
 	_queue_title = Label.new()
 	_queue_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -123,7 +125,21 @@ func _tile(branch):
 
 func _fit_grid():
 	# Research choices retain their visible names, prices and state.
-	_grid.columns = clampi(floori((size.x + 6) / 156), 1, _grid.get_child_count())
+	var count: int = _grid.get_child_count()
+	if count <= 0:
+		return
+	var w: float = size.x
+	if w <= 1.0:
+		_grid.columns = mini(5, count)
+		return
+	var cols: int
+	if w >= 1650.0:
+		cols = count
+	elif w >= 360.0:
+		cols = 5
+	else:
+		cols = maxi(1, floori((w + 3.0) / 73.0))
+	_grid.columns = clampi(cols, 1, count)
 
 
 func _cancel_active():
@@ -322,7 +338,7 @@ func _refresh_queue():
 		if row == null:
 			var button = ResearchButton.new()
 			button.name = "QueuedResearch" + entry.id.capitalize().replace(" ", "")
-			button.compact_layout(48)
+			button.compact_layout(28)
 			button.pressed.connect(_cancel_queued.bind(entry.id))
 			_queue_list.add_child(button)
 			row = {"id": entry.id, "row": button, "title": button._title, "cancel": button}

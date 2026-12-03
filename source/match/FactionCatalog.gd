@@ -26,6 +26,7 @@ const BASTION_MODELS = {
 	"AntiAirVehicle": "demo/FlakHalftrack",
 	"Drone": "demo/Drone",
 	"Helicopter": "air-v1/Helicopter",
+	"SkyhookDropship": "air-v1/SkyhookDropship",
 	"Fighter": "air-v1/Fighter",
 	"Bomber": "air-v1/Bomber",
 	"CommandCenter": "structures-v2/CommandCenter",
@@ -46,6 +47,7 @@ const ROLE_SPANS = {
 	"Tank": 2.25,
 	"AdvancedTank": 2.50,
 	"Helicopter": 2.15,
+	"SkyhookDropship": 2.35,
 	"Fighter": 2.25,
 	"Bomber": 2.85,
 }
@@ -62,6 +64,7 @@ const HELIX_MODELS = {
 	"AdvancedTank": "PrismSkimmer",
 	"Drone": "KiteScout",
 	"Helicopter": "WraithTiltrotor",
+	"SkyhookDropship": "SkyhookDropship",
 	"Fighter": "TalonInterceptor",
 	"Bomber": "ShrikeBomber",
 	"AntiAirVehicle": "SkywardInterceptor",
@@ -294,6 +297,8 @@ static func production_options(faction: String, producer_role: String) -> Array:
 
 
 static func base_health(faction: String, role: String) -> float:
+	if role == "Hero":
+		return {"bastion": 160.0, "helix": 75.0, "frontier": 155.0}.get(faction, 160.0)
 	var authored = roster(faction).statistics.get(role, {})
 	if authored.has("hp_max"):
 		return authored.hp_max
@@ -426,17 +431,20 @@ static func _description(faction, role):
 		return {
 			"bastion":
 			(
-				"Marshal Aegis: armored frontline hero with a rapid heavy rifle. "
+				"Marshal Aegis: frontline commander with an Unyielding Line aura "
+				+ "(-12% kinetic/explosive damage & infantry suppression slow immunity within 9 m). "
 				+ "One alive or training; retrain after death. Requires a command lab."
 			),
 			"helix":
 			(
-				"Spectre Nyx: mobile precision hero with a long-range anti-armor "
-				+ "lance. One alive or training; retrain after death. Requires a command lab."
+				"Spectre Nyx: stealth anti-armor assassin with optical cloak (first shot deals "
+				+ "+50% damage and bypasses shields). "
+				+ "One alive or training; retrain after death. Requires a command lab."
 			),
 			"frontier":
 			(
-				"Pathfinder Rook: fast assault hero with a heavy automatic rifle. "
+				"Pathfinder Rook: swift bounty hunter (+3M/+2R per enemy vehicle/structure "
+				+ "destroyed within 12 m). "
 				+ "One alive or training; retrain after death. Requires a command lab."
 			)
 		}[faction]
@@ -486,7 +494,7 @@ static func cost(player, role, building = false):
 
 
 static func air_contract_roles(faction: String) -> Array:
-	return ["Helicopter", "Fighter", "Bomber"] if faction == "frontier" else []
+	return ["Helicopter", "Fighter", "Bomber", "SkyhookDropship"] if faction == "frontier" else []
 
 
 static func duration(player, role):
@@ -595,7 +603,7 @@ static func prepare_model(unit, faction):
 	elif (
 		(faction == "bastion" and BASTION_MODELS.has(unit.type))
 		or (faction == "helix" and HELIX_MODELS.has(unit.type))
-		or (faction == "frontier" and Frontier.MODELS.has(unit.type))
+		or (faction == "frontier" and (Frontier.MODELS.has(unit.type) or unit.type == "SkyhookDropship"))
 	):
 		for child in geometry.get_children():
 			child.free()
@@ -637,12 +645,16 @@ static func model_geometry(faction, role, radius):
 	if faction == "bastion":
 		if not BASTION_MODELS.has(role):
 			return null
-	elif not models.has(role):
+	elif not models.has(role) and not (faction == "frontier" and role == "SkyhookDropship"):
 		return null
 	var path = (
 		"res://assets/models/bastion/%s.glb" % BASTION_MODELS[role]
 		if faction == "bastion"
-		else "res://assets/models/%s/v1/%s.glb" % [faction, models[role]]
+		else (
+			"res://assets/models/frontier/v1/SkyhookDropship.glb"
+			if faction == "frontier" and role == "SkyhookDropship"
+			else "res://assets/models/%s/v1/%s.glb" % [faction, models[role]]
+		)
 	)
 	var model = load(path).instantiate()
 	if faction == "frontier":
@@ -712,16 +724,7 @@ static func apply_stats(unit):
 	elif unit.type == "SniperInfantry":
 		unit.get_node("Movement").speed *= .9
 	elif unit.type == "Hero":
-		match unit.player.faction:
-			"helix":
-				unit.attack_damage = 15
-				unit.attack_interval = 1.5
-				unit.attack_range = 13.0
-				unit.sight_range = 14.0
-			"frontier":
-				unit.attack_damage = 7
-				unit.attack_interval = .45
-				unit.attack_range = 8.0
+		pass
 	if unit.player.faction == "frontier" and unit.movement_speed > 0:
 		unit.hp_max = roundi(unit.hp_max * health_factor("frontier", unit.type))
 		unit.hp = unit.hp_max
@@ -795,6 +798,35 @@ static func apply_stats(unit):
 			unit.set(property, authored[property])
 	if authored.has("hp_max"):
 		unit.hp = unit.hp_max
+	if unit.type == "Hero":
+		match unit.player.faction:
+			"bastion":
+				unit.base_hp_max = 160.0
+				unit.hp_max = 160.0
+				unit.hp = 160.0
+				unit.attack_damage = 12.0
+				unit.attack_interval = 0.65
+				unit.attack_range = 9.5
+				unit.sight_range = 12.0
+				unit.get_node("Movement").speed = 3.2
+			"helix":
+				unit.base_hp_max = 75.0
+				unit.hp_max = 75.0
+				unit.hp = 75.0
+				unit.attack_damage = 22.0
+				unit.attack_interval = 1.35
+				unit.attack_range = 13.0
+				unit.sight_range = 14.0
+				unit.get_node("Movement").speed = 3.9
+			"frontier":
+				unit.base_hp_max = 155.0
+				unit.hp_max = 155.0
+				unit.hp = 155.0
+				unit.attack_damage = 10.0
+				unit.attack_interval = 0.45
+				unit.attack_range = 8.5
+				unit.sight_range = 11.5
+				unit.get_node("Movement").speed = 3.8
 	if unit.player.faction == "bastion" and unit.movement_speed == 0 and unit.hp_max != null:
 		unit.hp_max = roundi(unit.hp_max * 1.25)
 		unit.hp = unit.hp_max

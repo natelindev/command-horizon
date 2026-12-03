@@ -25,7 +25,7 @@ class TrendsChart:
 		draw_rect(rect, Color(0.28, 0.36, 0.42, 0.75), false, 1.5)
 		var font = BattleTheme.display_font()
 		draw_string(font, Vector2(12, 20), title_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 13, BattleTheme.IVORY)
-		var pad := Rect2(Vector2(36, 32), Vector2(maxf(20.0, size.x - 52.0), maxf(20.0, size.y - 54.0)))
+		var pad := Rect2(Vector2(44, 34), Vector2(maxf(20.0, size.x - 62.0), maxf(20.0, size.y - 60.0)))
 		for i in 4:
 			var y = pad.position.y + pad.size.y * float(i) / 3.0
 			draw_line(
@@ -55,7 +55,46 @@ class TrendsChart:
 				if pid not in player_ids:
 					player_ids.append(pid)
 				max_v = maxf(max_v, float(pls[pid].get(metric, 0.0)))
-		for pid in player_ids:
+		draw_string(
+			font,
+			Vector2(6, pad.position.y + 10),
+			str(roundi(max_v)),
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			BattleTheme.MUTED
+		)
+		draw_string(
+			font,
+			Vector2(6, pad.end.y),
+			"0",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			BattleTheme.MUTED
+		)
+		var max_sec := int(max_t)
+		draw_string(
+			font,
+			Vector2(pad.position.x, pad.end.y + 15),
+			"00:00",
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			BattleTheme.MUTED
+		)
+		draw_string(
+			font,
+			Vector2(pad.end.x - 36, pad.end.y + 15),
+			"%02d:%02d" % [max_sec / 60, max_sec % 60],
+			HORIZONTAL_ALIGNMENT_LEFT,
+			-1,
+			10,
+			BattleTheme.MUTED
+		)
+		var legend_x := size.x - 16.0 * float(player_ids.size()) - 12.0
+		for p_idx in player_ids.size():
+			var pid = player_ids[p_idx]
 			var pts := PackedVector2Array()
 			var col := BattleTheme.accent()
 			for idx in series.size():
@@ -80,15 +119,21 @@ class TrendsChart:
 				draw_polyline(pts, col, 2.4, true)
 			elif pts.size() == 1:
 				draw_circle(pts[0], 4.0, col)
+			draw_rect(Rect2(legend_x + p_idx * 16.0, 10.0, 10.0, 10.0), col, true)
 
 
 static func build(hud, result):
 	var game = hud.get_parent()
+	var human = game._get_human_player()
 	var presentation = game.get_node_or_null("BattlePresentation")
 	if presentation != null:
 		presentation.end_collapse()
-		presentation.play_result_stinger(str(result), game._get_human_player().faction)
-	game._get_human_player().get_node("BattleVoice").finish(game.result)
+		if human == null:
+			return
+		presentation.play_result_stinger(str(result), human.faction)
+	if human == null:
+		return
+	human.get_node("BattleVoice").finish(game.result)
 	if game.battle_record != null and game.battle_record.has_method("record_sample"):
 		game.battle_record.record_sample()
 	if hud._overlay != null:
@@ -118,6 +163,8 @@ static func build(hud, result):
 
 	var victory = str(result).ends_with("Victory")
 	var defeat = str(result).ends_with("Defeat")
+	if hud.has_method("_is_conquest") and hud._is_conquest():
+		hud._report_conquest_result("Victory" if victory else "Defeat")
 	var accent = (
 		BattleTheme.HEALTH_OK
 		if victory
@@ -146,6 +193,31 @@ static func build(hud, result):
 		context.text = hud.tr(str(result).split(" · ")[0])
 	context.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
+	var record = game.battle_record
+	var data = record.data
+	var kills := int(data.statistics.units_destroyed) + int(data.statistics.structures_destroyed)
+	var losses := int(data.forces_lost) + int(data.engineers_lost) + int(data.structures_lost)
+	var kd_ratio := float(kills) / maxf(1.0, float(losses))
+	var grade := (
+		"S"
+		if victory and kd_ratio >= 2.0 and kills >= 3
+		else ("A" if victory and kd_ratio >= 1.0 else ("B" if victory or kills > losses else "C"))
+	)
+	var grade_box = PanelContainer.new()
+	grade_box.name = "CommanderGrade"
+	grade_box.add_theme_stylebox_override("panel", BattleTheme.socket(14, 8))
+	grade_box.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	header.add_child(grade_box)
+	var grade_col = VBoxContainer.new()
+	grade_col.alignment = BoxContainer.ALIGNMENT_CENTER
+	grade_col.add_theme_constant_override("separation", 0)
+	grade_box.add_child(grade_col)
+	var grade_lbl = _label(grade_col, grade, 28, accent)
+	grade_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	grade_lbl.add_theme_font_override("font", BattleTheme.numeral_font())
+	var grade_cap = _label(grade_col, hud.tr("GRADE"), 10, BattleTheme.MUTED)
+	grade_cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+
 	var tabs = TabContainer.new()
 	tabs.name = "ResultsTabs"
 	tabs.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -166,8 +238,6 @@ static func build(hud, result):
 	body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	body.add_theme_constant_override("separation", 14)
 	overview_tab.add_child(body)
-	var record = game.battle_record
-	var data = record.data
 	var owner = game._get_human_player()
 	var roster = final_roster(game)
 	var overview = GridContainer.new()
@@ -214,6 +284,7 @@ static func build(hud, result):
 				["Enemy buildings destroyed", data.statistics.structures_destroyed, "sites"],
 				["Combat units lost", data.forces_lost, "alerts"],
 				["Engineers lost", data.engineers_lost, "recover"],
+				["Kill / Loss ratio", "%.2f" % kd_ratio, "stance"],
 				["AI difficulty", difficulty, "stance"]
 			]
 		],
@@ -340,6 +411,15 @@ static func build(hud, result):
 			hud.tr("Next operation: %s") % hud.tr(next_title),
 			"plan",
 			func(): hud.continue_campaign_to(next_op)
+		)
+		next_btn.theme_type_variation = "BattlePrimaryButton"
+	elif hud.has_method("_is_conquest") and hud._is_conquest():
+		next_btn = _button(
+			actions,
+			"ConquestReturnButton",
+			hud.tr("Return to Conquest Map"),
+			"plan",
+			hud._back_to_setup
 		)
 		next_btn.theme_type_variation = "BattlePrimaryButton"
 	elif hud._is_campaign() and victory:
@@ -548,7 +628,21 @@ static func _debrief(parent, hud, game):
 			summary += "\n\n" + hud.tr("Preservation commendation earned")
 		if game.result == "Victory":
 			var progress = load("res://source/match/campaign/CampaignProgress.gd").new()
-			var ppath = game.progress_path if "progress_path" in game else progress.PATH
+			var ppath: String = (
+				str(game.progress_path)
+				if "progress_path" in game and not str(game.progress_path).is_empty()
+				else progress.PATH
+			)
+			var mid: String = str(game.settings.mission_id)
+			if mid == "command_horizon":
+				var ch: String = (
+					str(game.settings.get("campaign_challenge"))
+					if "campaign_challenge" in game.settings
+					else ""
+				)
+				progress.record_horizon_victory(ch, ppath)
+			elif not mid.is_empty():
+				progress.record_operation(mid, ppath)
 			progress.read_progress(ppath)
 			var fac = game._get_human_player().faction
 			var avail = hub_state.points_available(fac, progress)

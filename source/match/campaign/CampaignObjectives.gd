@@ -56,9 +56,8 @@ static func instructions(game):
 				)
 			)
 		"first_orders":
-			return game.tr(
-				preload("res://source/match/campaign/OpeningGuidance.gd").first_orders(game).text
-			)
+			var fo = preload("res://source/match/campaign/OpeningGuidance.gd").first_orders(game)
+			return game.tr(str(fo.get("text", ""))) if fo is Dictionary else ""
 		"split_signal":
 			return (
 				game

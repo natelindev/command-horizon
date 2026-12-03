@@ -4,6 +4,7 @@ extends SceneTree
 ## Default invocation checks without writing; --write commits validated snapshots.
 var _store
 var _schema
+var _depth
 var _converted = []
 var _manifest_paths = []
 var _checked = 0
@@ -38,14 +39,15 @@ func _run():
 		await root.get_node("Globals").quit_game(0)
 		return
 	for argument in arguments:
-		if argument != "--write":
+		if argument not in ["--write", "--check"]:
 			print("error: " + JSON.stringify("Unknown argument: " + argument))
 			print("help: Run the converter with --help")
 			await root.get_node("Globals").quit_game(2)
 			return
-	_write = "--write" in arguments
+	_write = "--write" in arguments and "--check" not in arguments
 	_store = load("res://source/match/saves/SaveFile.gd").new()
 	_schema = load("res://source/match/saves/SnapshotSchema.gd").new()
+	_depth = load("res://source/match/saves/GameplayDepthSchema.gd").new(_schema)
 	for directory in ["res://docs/playtests", "res://tests/fixtures"]:
 		for path in _json_files(directory):
 			var envelope = JSON.parse_string(FileAccess.get_file_as_string(path))
@@ -137,6 +139,49 @@ func _convert_to_v24(data) -> bool:
 		if not unit.production.is_empty() and not unit.production.has("auto_repeat_roles"):
 			unit.production.auto_repeat_roles = []
 			changed = true
+	if _sync_unit_abilities(data):
+		changed = true
+	return changed
+
+
+func _sync_unit_abilities(data) -> bool:
+	var changed = false
+	var player_factions = {}
+	for index in mini(data.players.size(), data.settings.players.size()):
+		player_factions[data.players[index].id] = data.settings.players[index].faction
+	for unit in data.units:
+		var faction = player_factions.get(unit.player, "")
+		if faction == "":
+			continue
+		var expected = _depth.definitions(unit.role, faction)
+		var current = unit.get("abilities", {})
+		var updated = {}
+		for definition in expected:
+			var id = definition.id
+			var state
+			if current is Dictionary and current.get(id) is Dictionary:
+				state = current[id].duplicate(true)
+				state.cooldown_left = minf(float(state.get("cooldown_left", 0.0)), float(definition.cooldown))
+				state.active_left = minf(
+					float(state.get("active_left", 0.0)), float(definition.get("duration", 0.0))
+				)
+				if definition.target_type != "toggle":
+					state.is_active = state.active_left > 0.0
+				elif not state.has("is_active"):
+					state.is_active = false
+				if not state.has("effect_position"):
+					state.effect_position = Vector3.ZERO
+			else:
+				state = {
+					"cooldown_left": 0.0,
+					"active_left": 0.0,
+					"is_active": false,
+					"effect_position": Vector3.ZERO
+				}
+			updated[id] = state
+		if not (current is Dictionary) or current != updated:
+			unit.abilities = updated
+			changed = true
 	return changed
 
 
@@ -186,17 +231,30 @@ func _json_files(path):
 func _update_manifests():
 	var manifests = {}
 	for path in _manifest_paths:
-		var manifest = path.get_base_dir().path_join("SHA256SUMS")
-		if FileAccess.file_exists(manifest):
-			manifests[manifest] = true
+		var dir = path.get_base_dir()
+		while dir.begins_with("res://docs/playtests") or dir.begins_with("res://tests/fixtures"):
+			var manifest = dir.path_join("SHA256SUMS")
+			if FileAccess.file_exists(manifest):
+				manifests[manifest] = true
+			var parent = dir.get_base_dir()
+			if parent == dir:
+				break
+			dir = parent
 	for manifest in manifests:
 		var lines = FileAccess.get_file_as_string(manifest).split("\n")
 		for index in lines.size():
 			var parts = lines[index].strip_edges().split(" ", false)
 			if parts.size() != 2:
 				continue
-			var path = manifest.get_base_dir().path_join(parts[1].trim_prefix("*"))
-			if path in _manifest_paths:
+			var rel = parts[1].trim_prefix("*")
+			var local_path = manifest.get_base_dir().path_join(rel)
+			var root_path = "res://".path_join(rel)
+			var path = (
+				local_path
+				if local_path in _manifest_paths
+				else (root_path if root_path in _manifest_paths else "")
+			)
+			if path != "":
 				lines[index] = FileAccess.get_sha256(path) + "  " + parts[1]
 		var file = FileAccess.open(manifest, FileAccess.WRITE)
 		file.store_string("\n".join(lines))

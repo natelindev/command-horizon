@@ -22,9 +22,83 @@ static func command(game, player, units, observed) -> Array:
 		_overdrive(game, player, units)
 		_field_engineering(game, player, units, observed, claimed)
 		_commander(game, player, units, observed)
+		_personality_abilities(game, player, units, observed)
 	_kites(game, player, units, observed, claimed, enabled)
+	_skyhook_raids(game, player, units, observed, claimed)
 	_cargo(game, player, units, observed, claimed)
 	return claimed
+
+
+static func _personality_abilities(_game, player, units, observed):
+	var pers: String = str(player.personality) if "personality" in player else "balanced"
+	if observed.is_empty():
+		return
+	for unit in units:
+		if unit.abilities == null:
+			continue
+		if pers == "spec_ops" and unit.type == "Tank":
+			var smoke = unit.abilities.get_ability("smoke_screen")
+			if smoke != null and smoke.is_ready():
+				var near = observed.any(
+					func(e): return e.attack_range != null and e.global_position_yless.distance_to(unit.global_position_yless) <= 14.0
+				)
+				if near:
+					unit.abilities.trigger("smoke_screen")
+		if unit.type == "Hero":
+			for ab_id in ["advance_order", "wasteland_smoke", "harmonic_pylon"]:
+				var ab = unit.abilities.get_ability(ab_id)
+				if ab != null and ab.is_ready():
+					var near = observed.any(
+						func(e): return e.global_position_yless.distance_to(unit.global_position_yless) <= 13.0
+					)
+					if near:
+						var tt: String = ab.target_type if "target_type" in ab else "instant"
+						if tt == "instant":
+							unit.abilities.trigger(ab_id)
+						else:
+							unit.abilities.trigger(ab_id, unit.global_position_yless)
+
+
+static func _skyhook_raids(game, player, units, observed, claimed):
+	var pers: String = str(player.personality) if "personality" in player else "balanced"
+	if pers != "spec_ops":
+		return
+	var dropships = units.filter(func(u): return u.type == "SkyhookDropship" and u.hp > 0)
+	if dropships.is_empty():
+		return
+	var targets = observed.filter(
+		func(e): return e.type in ["PowerPlant", "ForwardRefinery", "PhaseCondenser", "CrackRig", "CommandLab", "Worker"]
+	)
+	for ship in dropships:
+		if ship.used_slots() == 0:
+			var passengers = units.filter(
+				func(u):
+					return (
+						u not in claimed
+						and u.type in ["RocketInfantry", "Infantry", "AssaultInfantry"]
+						and not u.has_meta("garrison_host")
+						and u.global_position_yless.distance_to(ship.global_position_yless) < 12.0
+					)
+			)
+			for p in passengers:
+				if ship.used_slots() >= 4:
+					break
+				if ship.load_cargo(p):
+					claimed.append(p)
+		if ship.used_slots() >= 2 and not targets.is_empty():
+			claimed.append(ship)
+			var tgt: Node = targets[0]
+			var drop_pt: Vector3 = tgt.global_position_yless + Vector3(-5.0, 0.0, 0.0)
+			drop_pt = game.map.ground_point(
+				Vector2(
+					clampf(drop_pt.x, 4.0, game.map.size.x - 4.0),
+					clampf(drop_pt.z, 4.0, game.map.size.y - 4.0)
+				)
+			)
+			if ship.global_position_yless.distance_to(drop_pt * Vector3(1, 0, 1)) <= 4.0:
+				ship.unload_all(drop_pt)
+			else:
+				_move(ship, drop_pt)
 
 
 static func _working(unit) -> bool:

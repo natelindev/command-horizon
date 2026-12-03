@@ -26,13 +26,27 @@ const ICONS = {
 	"high_octane": preload("res://assets/ui/research/generated/high_octane.png"),
 	"bunker_reinforcements":
 	preload("res://assets/ui/research/generated/bunker_reinforcements.png"),
+	"field_rations": preload("res://assets/ui/research/generated/field_rations.png"),
+	"pressurized_furnaces":
+	preload("res://assets/ui/research/generated/pressurized_furnaces.png"),
+	"slag_recirculation": preload("res://assets/ui/research/generated/slag_recirculation.png"),
 	"fortress_doctrine": preload("res://assets/ui/research/generated/fortress_doctrine.png"),
 	"iron_blitz": preload("res://assets/ui/research/generated/iron_blitz.png"),
+	"prism_calibration": preload("res://assets/ui/research/generated/prism_calibration.png"),
+	"harmonic_lattice": preload("res://assets/ui/research/generated/harmonic_lattice.png"),
+	"failsafe_capacitors":
+	preload("res://assets/ui/research/generated/failsafe_capacitors.png"),
 	"beam_amplification": preload("res://assets/ui/research/generated/beam_amplification.png"),
 	"phase_thrusters": preload("res://assets/ui/research/generated/phase_thrusters.png"),
 	"phase_overload": preload("res://assets/ui/research/generated/phase_overload.png"),
 	"continuous_coherence": preload("res://assets/ui/research/generated/continuous_coherence.png"),
 	"concealed_claymores": preload("res://assets/ui/research/generated/concealed_claymores.png"),
+	"exhaust_scrubbers": preload("res://assets/ui/research/generated/exhaust_scrubbers.png"),
+	"turbo_injectors": preload("res://assets/ui/research/generated/turbo_injectors.png"),
+	"jury_rigged_plating":
+	preload("res://assets/ui/research/generated/jury_rigged_plating.png"),
+	"battlefield_alchemy":
+	preload("res://assets/ui/research/generated/battlefield_alchemy.png"),
 	"guerrilla_insurgency": preload("res://assets/ui/research/generated/guerrilla_insurgency.png"),
 	"salvage_war_machine": preload("res://assets/ui/research/generated/salvage_war_machine.png"),
 }
